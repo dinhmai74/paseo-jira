@@ -59,6 +59,13 @@ interface JiraIssueBriefResponse {
   };
 }
 
+interface JiraStorySourceResponse {
+  fields: {
+    issuetype: { name: string };
+    parent?: { key: string };
+  };
+}
+
 interface JiraIssueDetailResponse {
   fields: {
     /** Wiki markup, not ADF: v2 renders the document to text for us. */
@@ -485,4 +492,72 @@ export async function listChildIssues({
     maxResults: SEARCH_PAGE_SIZE,
   });
   return toUniqueIssues(settings, issues);
+}
+
+function requireIssueKey(key: string): string {
+  const normalized = key.toUpperCase();
+  if (!ISSUE_KEY_PATTERN.test(normalized)) throw new Error(`Jira returned an invalid issue key: ${key}`);
+  return normalized;
+}
+
+function buildStoryDiscoveryJql(key: string, parentKey: string | null): string {
+  const related = [`issue in linkedIssues("${key}")`];
+  if (parentKey) related.push(`key = "${parentKey}"`);
+  return `issuetype = "Story" AND (${related.join(" OR ")})`;
+}
+
+function buildStoryTasksJql(sourceKey: string, storyKeys: string[], onlyMine: boolean): string {
+  const parents = storyKeys.map((key) => `parent = "${key}"`);
+  const links = storyKeys.map((key) => `issue in linkedIssues("${key}")`);
+  const excluded = [...storyKeys.filter((key) => key !== sourceKey), sourceKey].map((key) => `"${key}"`);
+  const jql = `((${parents.join(" OR ")}) OR (${links.join(" OR ")})) AND key not in (${excluded.join(", ")})`;
+  return onlyMine ? `${jql} AND assignee = currentUser()` : jql;
+}
+
+async function resolveStoryKeys({
+  settings,
+  key,
+}: {
+  settings: JiraSettings;
+  key: string;
+}): Promise<string[]> {
+  const source = await requestJira<JiraStorySourceResponse>({
+    settings,
+    path: `/rest/api/3/issue/${encodeURIComponent(key)}?fields=issuetype,parent`,
+  });
+  if (source.fields.issuetype.name.toLowerCase() === "story") return [key];
+  const parentKey = source.fields.parent?.key ? requireIssueKey(source.fields.parent.key) : null;
+  const stories = await collectAllPages({
+    settings,
+    jql: buildStoryDiscoveryJql(key, parentKey),
+    maxResults: SEARCH_PAGE_SIZE,
+  });
+  return [...new Set(stories.map((issue) => requireIssueKey(issue.key)))].sort();
+}
+
+export async function resolveStoryTasks({
+  settings,
+  key,
+  onlyMine,
+}: {
+  settings: JiraSettings;
+  key: string;
+  onlyMine: boolean;
+}): Promise<{ storyKeys: string[]; issues: JiraIssue[] }> {
+  const sourceKey = requireIssueKey(key);
+  const storyKeys = await resolveStoryKeys({ settings, key: sourceKey });
+  if (storyKeys.length === 0) return { storyKeys, issues: [] };
+  const excluded = new Set([sourceKey, ...storyKeys]);
+  const issues = await collectAllPages({
+    settings,
+    jql: buildStoryTasksJql(sourceKey, storyKeys, onlyMine),
+    maxResults: SEARCH_PAGE_SIZE,
+  });
+  return {
+    storyKeys,
+    issues: toUniqueIssues(
+      settings,
+      issues.filter((issue) => !excluded.has(requireIssueKey(issue.key))),
+    ),
+  };
 }

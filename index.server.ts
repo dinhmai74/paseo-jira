@@ -8,6 +8,7 @@ import {
   fetchIssueDetail,
   fetchIssueStatus,
   listChildIssues,
+  resolveStoryTasks,
   searchIssues,
   transitionIssue,
 } from "./server/jira-client";
@@ -19,6 +20,7 @@ import {
   getIssueStatusRpc,
   listChildIssuesRpc,
   listEstimatesRpc,
+  resolveStoryTasksRpc,
   searchIssuesRpc,
   startEstimateRpc,
   testConnectionRpc,
@@ -44,6 +46,9 @@ export default function contribute(server: PluginServerContext) {
   server.handle(listChildIssuesRpc, async ({ key, onlyMine }) => ({
     issues: await listChildIssues({ settings: await readSettings(), key, onlyMine }),
   }));
+  server.handle(resolveStoryTasksRpc, async ({ key, onlyMine }) =>
+    resolveStoryTasks({ settings: await readSettings(), key, onlyMine }),
+  );
   server.handle(getAttachmentImageRpc, async ({ contentPath }) =>
     fetchAttachmentImage({ settings: await readSettings(), contentPath }),
   );

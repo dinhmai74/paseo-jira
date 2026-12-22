@@ -1,5 +1,5 @@
 import type { PluginButtonContentProps, PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
-import { findIssueKey, findLeadingBranchIssueKey, getIssueStatusRpc } from "../shared/jira";
+import { findWorkspaceIssueKey, getIssueStatusRpc } from "../shared/jira";
 import { TicketStatusPopover } from "./ticket-status-popover";
 
 type WorkspaceListResult = Awaited<ReturnType<PluginClientContext["paseo"]["workspaces"]["list"]>>;
@@ -8,15 +8,6 @@ type Workspace = WorkspaceListResult["entries"][number];
 interface TicketStatusButton {
   issueKey: string;
   registration: PluginButtonRegistration;
-}
-
-/**
- * Prefers an uppercase key in the branch, which survives a workspace rename, then the title.
- * A lowercase key leading the branch comes last because slug words such as `node-20` also match it.
- */
-function findWorkspaceIssueKey(workspace: Workspace): string | null {
-  const branchName = workspace.gitRuntime?.currentBranch ?? "";
-  return findIssueKey(branchName) ?? findIssueKey(workspace.title ?? "") ?? findLeadingBranchIssueKey(branchName);
 }
 
 function showStatus(registration: PluginButtonRegistration, issueKey: string, status: string): void {
@@ -35,7 +26,10 @@ export function addTicketStatusButtons(client: PluginClientContext): () => void 
   };
 
   const syncButton = (workspace: Workspace) => {
-    const issueKey = findWorkspaceIssueKey(workspace);
+    const issueKey = findWorkspaceIssueKey({
+      branch: workspace.gitRuntime?.currentBranch ?? null,
+      title: workspace.title ?? null,
+    });
     if (buttons.get(workspace.id)?.issueKey === issueKey) return;
     removeButton(workspace.id);
     if (!issueKey) return;
