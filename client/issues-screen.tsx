@@ -93,7 +93,7 @@ function useTicketEstimates(defaultProjectPath: string | null) {
   return { estimatesByKey: estimates.data?.estimatesByKey ?? {}, startEstimate: estimateMutation.mutate };
 }
 
-export function IssuesScreen({ theme, layout, navigation, params, openSettings, composers }: IssuesScreenProps) {
+export function IssuesScreen({ theme, layout, navigation, params, openScreen, openSettings, composers }: IssuesScreenProps) {
   const searchIssues = useRpc(searchIssuesRpc);
   const getIssue = useRpc(getIssueRpc);
   const starter = useStartTicketWorkspace({ navigation, composers });
@@ -393,6 +393,15 @@ export function IssuesScreen({ theme, layout, navigation, params, openSettings, 
             },
           }),
         )}
+        <View style={{ flex: 1 }} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Create issues"
+          onPress={() => openScreen({ screenId: "create" })}
+          style={({ pressed }) => [styles.startButton, pressed && { backgroundColor: theme.colors.surface2 }]}
+        >
+          <Text style={styles.startText}>Create issues</Text>
+        </Pressable>
       </View>
       <View style={styles.toolbar}>
         <View style={styles.search}>

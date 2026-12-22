@@ -78,6 +78,19 @@ const WORKTREE_FIELDS: SettingsField[] = [
   },
 ];
 
+const CREATE_FIELDS: SettingsField[] = [
+  {
+    field: "defaultProjectKey",
+    label: "Default project key",
+    hint: "Jira project key for creating issues, for example ABC.",
+  },
+  {
+    field: "defaultIssueType",
+    label: "Default issue type",
+    hint: "Jira issue type for created issues, for example Task.",
+  },
+];
+
 export function JiraSettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(jiraSettings);
   const testConnection = useRpc(testConnectionRpc);
@@ -149,6 +162,9 @@ export function JiraSettingsScreen({ theme }: PluginSurfaceProps) {
       </SettingsSection>
       <SettingsSection title="Worktree">
         <SettingsCard>{renderFields(WORKTREE_FIELDS)}</SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="Create issues">
+        <SettingsCard>{renderFields(CREATE_FIELDS)}</SettingsCard>
       </SettingsSection>
       <SettingsCard>
         <SettingsAction
