@@ -114,7 +114,7 @@ With a *Naming prompt* set, a short-lived agent on the naming model writes the t
 - *Current sprint* and *My tasks* page through every result, 100 per request, so tab counts and search cover your whole list. *Search all* and an exact key lookup stop at the 50 most recently updated tickets, and *Search all* keeps only tickets updated in the last 20 days unless the Search scope JQL or `JIRA_SEARCH_SCOPE_JQL` says otherwise.
 - Local search matches the loaded tickets only. It never merges a global Jira search into *Current sprint* or *My tasks*; type an exact key, or switch to *Search all*, to reach a ticket outside them.
 - Story points read one custom field plus three fallbacks. A site that stores points elsewhere needs *Story points field* set to its field id.
-- An attachment in a description renders as the text `[image]`. Image attachments listed on the ticket render inline, up to 5 MB each.
+- An image embedded in a description or comment renders inline when its filename matches an image attachment on the ticket; otherwise its filename or URL shows as text. Images render up to 5 MB each.
 - Moving a status works only through the transitions Jira offers. A transition that needs extra fields on a Jira screen fails with the Jira error.
 
 ## License
