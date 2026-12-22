@@ -126,9 +126,12 @@ MIT. This is a fork of [tranhuywin/paseo-jira](https://github.com/tranhuywin/pas
 ```bash
 npm install
 npm run typecheck
+npm run check:docs
 paseo plugin reload paseo-jira-dev
 paseo plugin logs paseo-jira-dev
 ```
+
+`check:docs` compares the settings and environment tables here, the Paseo version above and the environment names in `OVERVIEW.md` with the code, and fails on any row, default or name that drifts. It runs by hand; this repo has no CI.
 
 Install side by side with the runtime id `paseo-jira-dev` while editing, so a managed `paseo-jira` install keeps its saved settings:
 

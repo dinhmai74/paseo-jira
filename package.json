@@ -25,7 +25,8 @@
     "README.md"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:docs": "node scripts/check-docs.mjs"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.20.0",
