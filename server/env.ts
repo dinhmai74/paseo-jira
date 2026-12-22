@@ -9,8 +9,10 @@ export const ENV_NAMES = {
   siteUrl: "JIRA_WORKSPACE_URL",
   email: "JIRA_EMAIL",
   apiToken: "JIRA_API_TOKEN",
+  sprintJql: "JIRA_SPRINT_JQL",
   myIssuesJql: "JIRA_MY_ISSUES_JQL",
   searchScopeJql: "JIRA_SEARCH_SCOPE_JQL",
+  storyPointsField: "JIRA_STORY_POINTS_FIELD",
 } as const;
 
 const DOTENV_FILE_NAME = ".env";
@@ -82,8 +84,10 @@ export function withEnvironmentDefaults(settings: JiraSettings): JiraSettings {
     siteUrl: fromEnvironment("siteUrl", settings.siteUrl),
     email: fromEnvironment("email", settings.email),
     apiToken: fromEnvironment("apiToken", settings.apiToken),
+    sprintJql: fromEnvironment("sprintJql", settings.sprintJql),
     myIssuesJql: fromEnvironment("myIssuesJql", settings.myIssuesJql),
     searchScopeJql: fromEnvironment("searchScopeJql", settings.searchScopeJql),
+    storyPointsField: fromEnvironment("storyPointsField", settings.storyPointsField),
   };
 }
 

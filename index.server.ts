@@ -1,9 +1,20 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { withEnvironmentDefaults } from "./server/env";
 import { estimateIssue } from "./server/estimate";
-import { fetchCurrentUserName, fetchIssueStatus, searchIssues, transitionIssue } from "./server/jira-client";
+import {
+  fetchAttachmentImage,
+  fetchCurrentUserName,
+  fetchIssueByKey,
+  fetchIssueDetail,
+  fetchIssueStatus,
+  searchIssues,
+  transitionIssue,
+} from "./server/jira-client";
 import {
   type EstimateEntry,
+  getAttachmentImageRpc,
+  getIssueDetailRpc,
+  getIssueRpc,
   getIssueStatusRpc,
   listEstimatesRpc,
   searchIssuesRpc,
@@ -26,6 +37,11 @@ export default function contribute(server: PluginServerContext) {
     issues: await searchIssues({ settings: await readSettings(), scope, query }),
   }));
   server.handle(getIssueStatusRpc, async ({ key }) => fetchIssueStatus({ settings: await readSettings(), key }));
+  server.handle(getIssueDetailRpc, async ({ key }) => fetchIssueDetail({ settings: await readSettings(), key }));
+  server.handle(getIssueRpc, async ({ key }) => fetchIssueByKey({ settings: await readSettings(), key }));
+  server.handle(getAttachmentImageRpc, async ({ contentPath }) =>
+    fetchAttachmentImage({ settings: await readSettings(), contentPath }),
+  );
   server.handle(transitionIssueRpc, async ({ key, transitionId }) => {
     await transitionIssue({ settings: await readSettings(), key, transitionId });
     return {};

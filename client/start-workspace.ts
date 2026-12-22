@@ -1,5 +1,5 @@
 import { type PluginClientContext, type PluginScreenProps, usePaseo, useSettings } from "@getpaseo/plugin/client";
-import { useToast } from "@getpaseo/plugin/client/react-native";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import type { JiraIssue } from "../shared/jira";

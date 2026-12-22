@@ -17,11 +17,12 @@ export const jiraIssueSchema = z.object({
   context: z.string(),
   url: z.string(),
   updatedAt: z.string(),
+  storyPoints: z.number().nullable(),
 });
 
 export type JiraIssue = z.output<typeof jiraIssueSchema>;
 
-export const issueScopeSchema = z.enum(["mine", "all"]);
+export const issueScopeSchema = z.enum(["sprint", "mine", "all"]);
 
 export type IssueScope = z.output<typeof issueScopeSchema>;
 
@@ -33,13 +34,17 @@ export const searchIssuesRpc = defineRpc({
 
 export const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9]+-\d+$/i;
 
-const EMBEDDED_ISSUE_KEY_PATTERN = /\b[A-Z][A-Z0-9]+-\d+\b/;
+/**
+ * A key surrounded by anything but letters and digits, so `feat/CORE-123_slug` and `CORE-123` both match.
+ * `\b` is wrong here because the underscore in a slug is itself a word character.
+ */
+const EMBEDDED_ISSUE_KEY_PATTERN = /(?:^|[^A-Za-z0-9])([A-Z][A-Z0-9]+-\d+)(?![A-Za-z0-9])/;
 
-const LEADING_ISSUE_KEY_PATTERN = /^[a-z][a-z0-9]+-\d+(?=-|$)/i;
+const LEADING_ISSUE_KEY_PATTERN = /^[a-z][a-z0-9]+-\d+(?=[-_]|$)/i;
 
 /** Finds an uppercase ticket key such as `ABC-123` inside a branch name or workspace title. */
 export function findIssueKey(text: string): string | null {
-  return text.match(EMBEDDED_ISSUE_KEY_PATTERN)?.[0] ?? null;
+  return text.match(EMBEDDED_ISSUE_KEY_PATTERN)?.[1] ?? null;
 }
 
 /** Reads a key of any case that starts the branch's last segment: `fix/abc-123-login` gives `ABC-123`. */
@@ -115,4 +120,59 @@ export const testConnectionRpc = defineRpc({
   name: "jira.test-connection",
   input: z.object({}),
   output: z.object({ displayName: z.string() }),
+});
+
+export const jiraCommentSchema = z.object({
+  id: z.string(),
+  authorName: z.string(),
+  createdAt: z.string(),
+  body: z.string(),
+});
+
+export type JiraComment = z.output<typeof jiraCommentSchema>;
+
+export const jiraAttachmentSchema = z.object({
+  id: z.string(),
+  filename: z.string(),
+  mimeType: z.string(),
+  sizeBytes: z.number(),
+  /** Jira's content path; empty when the attachment has no downloadable content. */
+  contentPath: z.string(),
+});
+
+export type JiraAttachment = z.output<typeof jiraAttachmentSchema>;
+
+export const jiraIssueDetailSchema = z.object({
+  key: z.string(),
+  /** Jira wiki markup, rendered by `shared/wiki-text.ts`. */
+  description: z.string(),
+  reporterName: z.string().nullable(),
+  comments: z.array(jiraCommentSchema),
+  attachments: z.array(jiraAttachmentSchema),
+});
+
+export type JiraIssueDetail = z.output<typeof jiraIssueDetailSchema>;
+
+export const getIssueDetailRpc = defineRpc({
+  name: "jira.get-issue-detail",
+  input: z.object({ key: issueKeySchema }),
+  output: jiraIssueDetailSchema,
+});
+
+export const getIssueRpc = defineRpc({
+  name: "jira.get-issue",
+  input: z.object({ key: issueKeySchema }),
+  output: jiraIssueSchema,
+});
+
+/**
+ * Attachment bytes for one image.
+ *
+ * Jira serves attachment content only to an authenticated request, so the daemon reads the image and
+ * the client shows the returned bytes. The API token never reaches the client.
+ */
+export const getAttachmentImageRpc = defineRpc({
+  name: "jira.get-attachment-image",
+  input: z.object({ contentPath: z.string().min(1) }),
+  output: z.object({ base64: z.string(), mimeType: z.string() }),
 });

@@ -1,51 +1,57 @@
 import { type PluginClientContext, type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
-import { FlatList, Icon, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
+import { FlatList, Icon, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   type EstimateEntry,
+  getIssueRpc,
+  ISSUE_KEY_PATTERN,
   type IssueScope,
   type JiraIssue,
   listEstimatesRpc,
-  type StatusCategory,
   searchIssuesRpc,
   startEstimateRpc,
 } from "../shared/jira";
+import {
+  countIssuesByWorkflowTab,
+  filterIssuesByQuery,
+  filterIssuesByWorkflowTab,
+  sortIssuesByUpdated,
+  sortSprintIssues,
+  WORKFLOW_TABS,
+  type WorkflowTab,
+} from "../shared/issue-list";
 import { formatRelativeTime } from "../shared/relative-time";
-import { IssueDetailModal } from "./issue-detail-modal";
-import { AssigneeAvatar, EstimateSummary, IssueTypeIcon, STATUS_CATEGORY_LABELS, StatusBadge } from "./issue-visuals";
+import { IssueDetailBody, IssueDetailModal } from "./issue-detail-modal";
+import { IssueDetailPane } from "./issue-detail-pane";
+import { StatusTransitionModal } from "./issue-transitions";
+import { AssigneeAvatar, EstimateSummary, IssueTypeIcon, StatusBadge } from "./issue-visuals";
 import { useStartTicketWorkspace } from "./start-workspace";
 
 const SEARCH_DEBOUNCE_MS = 400;
 const ESTIMATE_POLL_MS = 3000;
 
-const COLUMN_WIDTHS = { key: 120, assignee: 160, status: 170, updated: 110, estimate: 150, action: 84 };
+const COLUMN_WIDTHS = { key: 120, sp: 44, assignee: 160, status: 170, updated: 110, estimate: 150, action: 84 };
 
 const SCOPE_TABS: { scope: IssueScope; label: string }[] = [
-  { scope: "mine", label: "Assigned to me" },
+  { scope: "sprint", label: "Current sprint" },
+  { scope: "mine", label: "My tasks" },
   { scope: "all", label: "Search all" },
 ];
-
-const STATUS_CATEGORY_ORDER: StatusCategory[] = ["indeterminate", "new", "done"];
-
-type StatusFilter = StatusCategory | "all";
 
 interface IssuesScreenProps extends PluginScreenProps {
   openSettings(): void;
   composers: PluginClientContext["composers"];
 }
 
-function sortByStatusCategory(issues: JiraIssue[]): JiraIssue[] {
-  return [...issues].sort(
-    (a, b) => STATUS_CATEGORY_ORDER.indexOf(a.statusCategory) - STATUS_CATEGORY_ORDER.indexOf(b.statusCategory),
-  );
-}
-
-function countByStatusCategory(issues: JiraIssue[]): Record<StatusCategory, number> {
-  const countsByCategory: Record<StatusCategory, number> = { indeterminate: 0, new: 0, done: 0 };
-  for (const issue of issues) countsByCategory[issue.statusCategory] += 1;
-  return countsByCategory;
+/**
+ * Reads the ticket a command asked for. The key is validated because it arrives through the screen
+ * URL, and anything that is not a Jira key is ignored instead of being sent to Jira.
+ */
+function issueKeyFromParams(params: PluginScreenProps["params"]): string | null {
+  const key = (params.issue ?? "").trim().toUpperCase();
+  return ISSUE_KEY_PATTERN.test(key) ? key : null;
 }
 
 function useDebouncedValue(value: string): string {
@@ -82,32 +88,57 @@ function useTicketEstimates(defaultProjectPath: string | null) {
   return { estimatesByKey: estimates.data?.estimatesByKey ?? {}, startEstimate: estimateMutation.mutate };
 }
 
-export function IssuesScreen({ theme, layout, navigation, openSettings, composers }: IssuesScreenProps) {
+export function IssuesScreen({ theme, layout, navigation, params, openSettings, composers }: IssuesScreenProps) {
   const searchIssues = useRpc(searchIssuesRpc);
+  const getIssue = useRpc(getIssueRpc);
   const starter = useStartTicketWorkspace({ navigation, composers });
   const estimates = useTicketEstimates(starter.defaultProjectPath);
-  const [scope, setScope] = useState<IssueScope>("mine");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [scope, setScope] = useState<IssueScope>("sprint");
+  const [workflowTab, setWorkflowTab] = useState<WorkflowTab>("general");
   const [query, setQuery] = useState("");
   const [selectedIssue, setSelectedIssue] = useState<JiraIssue | null>(null);
+  const [modalIssue, setModalIssue] = useState<JiraIssue | null>(null);
+  const [transitionIssue, setTransitionIssue] = useState<JiraIssue | null>(null);
   const debouncedQuery = useDebouncedValue(query);
+  const trimmedQuery = query.trim();
+  const debouncedTrimmed = debouncedQuery.trim();
+  // Sprint and My tasks already hold every match, so only an exact key or Search all goes back to Jira.
+  const isKeyLookup = ISSUE_KEY_PATTERN.test(debouncedTrimmed);
+  const remoteQuery = scope === "all" ? debouncedQuery : isKeyLookup ? debouncedTrimmed : "";
   const issues = useQuery({
-    queryKey: ["issues", scope, debouncedQuery],
-    queryFn: () => searchIssues({ scope, query: debouncedQuery }),
+    queryKey: ["issues", scope, remoteQuery],
+    queryFn: () => searchIssues({ scope, query: remoteQuery }),
   });
+  const requestedKey = issueKeyFromParams(params);
+  // A ticket named by a command may sit outside the active list, so it is fetched by key instead.
+  const requestedIssue = useQuery({
+    queryKey: ["issue", requestedKey],
+    queryFn: () => getIssue({ key: requestedKey ?? "" }),
+    enabled: Boolean(requestedKey),
+  });
+  useEffect(() => {
+    if (requestedIssue.data) setSelectedIssue(requestedIssue.data);
+  }, [requestedIssue.data]);
   const allIssues = issues.data?.issues ?? [];
-  const countsByCategory = useMemo(() => countByStatusCategory(allIssues), [allIssues]);
-  const visibleIssues = useMemo(
-    () => sortByStatusCategory(allIssues.filter((issue) => statusFilter === "all" || issue.statusCategory === statusFilter)),
-    [allIssues, statusFilter],
+  const searchedIssues = useMemo(
+    () => (scope === "all" || isKeyLookup ? allIssues : filterIssuesByQuery(allIssues, trimmedQuery)),
+    [allIssues, scope, isKeyLookup, trimmedQuery],
   );
+  const countsByTab = useMemo(() => countIssuesByWorkflowTab(searchedIssues), [searchedIssues]);
+  const visibleIssues = useMemo(() => {
+    // An exact key names one ticket, so the tab filter would only hide the answer.
+    const filtered = isKeyLookup ? searchedIssues : filterIssuesByWorkflowTab(searchedIssues, workflowTab);
+    if (scope === "sprint") return sortSprintIssues(filtered);
+    if (scope === "mine") return sortIssuesByUpdated(filtered);
+    return filtered;
+  }, [searchedIssues, workflowTab, scope, isKeyLookup]);
   const isWide = !layout.compact;
   const nowMs = Date.now();
 
   const styles = useMemo(
     () => ({
       screen: { flex: 1, padding: layout.compact ? 12 : 20, gap: 10, backgroundColor: theme.colors.surface0 },
-      toolbar: { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 },
+      toolbar: { flexDirection: "row" as const, alignItems: "center" as const, flexWrap: "wrap" as const, gap: 8 },
       chip: { paddingVertical: 5, paddingHorizontal: 10, borderRadius: 6 },
       activeChip: { paddingVertical: 5, paddingHorizontal: 10, borderRadius: 6, backgroundColor: theme.colors.surface2 },
       chipText: { color: theme.colors.foregroundMuted, fontSize: 13 },
@@ -154,6 +185,8 @@ export function IssuesScreen({ theme, layout, navigation, openSettings, composer
       },
       keyCell: { width: layout.compact ? 96 : COLUMN_WIDTHS.key, flexDirection: "row" as const, alignItems: "center" as const, gap: 6 },
       keyText: { color: theme.colors.foregroundMuted, fontSize: 12 },
+      spCell: { width: COLUMN_WIDTHS.sp, alignItems: "center" as const },
+      spText: { color: theme.colors.foreground, fontSize: 12, fontWeight: "600" as const },
       titleCell: { flex: 1, gap: 2 },
       title: { color: theme.colors.foreground, fontSize: 13, fontWeight: "500" as const },
       context: { color: theme.colors.foregroundMuted, fontSize: 12 },
@@ -179,13 +212,10 @@ export function IssuesScreen({ theme, layout, navigation, openSettings, composer
     [theme, layout.compact],
   );
 
-  const statusChips: { filter: StatusFilter; label: string }[] = [
-    { filter: "all", label: `All ${allIssues.length}` },
-    ...STATUS_CATEGORY_ORDER.filter((category) => countsByCategory[category] > 0).map((category) => ({
-      filter: category,
-      label: `${STATUS_CATEGORY_LABELS[category]} ${countsByCategory[category]}`,
-    })),
-  ];
+  const workflowChips = WORKFLOW_TABS.map((tab) => ({
+    tab: tab.id,
+    label: `${tab.label} ${countsByTab[tab.id]}`,
+  }));
 
   function renderChip({ isActive, label, onPress }: { isActive: boolean; label: string; onPress(): void }) {
     return (
@@ -197,6 +227,22 @@ export function IssuesScreen({ theme, layout, navigation, openSettings, composer
         onPress={onPress}
       >
         <Text style={isActive ? styles.activeChipText : styles.chipText}>{label}</Text>
+      </Pressable>
+    );
+  }
+
+  function renderDialogButton(issue: JiraIssue) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${issue.key} in a dialog`}
+        onPress={(event) => {
+          event.stopPropagation();
+          setModalIssue(issue);
+        }}
+        style={({ pressed }) => [styles.iconButton, { width: 30, height: 30 }, pressed && { opacity: 0.7 }]}
+      >
+        <Icon name="Maximize2" size={13} color={theme.colors.foregroundMuted} />
       </Pressable>
     );
   }
@@ -251,8 +297,14 @@ export function IssuesScreen({ theme, layout, navigation, openSettings, composer
           </Text>
           <Text style={styles.context} numberOfLines={1}>
             {item.issueType} · {item.context}
+            {item.storyPoints !== null ? ` · ${item.storyPoints} SP` : ""}
           </Text>
         </View>
+        {isWide ? (
+          <View style={styles.spCell}>
+            <Text style={styles.spText}>{item.storyPoints !== null ? String(item.storyPoints) : "-"}</Text>
+          </View>
+        ) : null}
         {isWide ? (
           <View style={styles.assigneeCell}>
             {item.assigneeName ? (
@@ -268,7 +320,16 @@ export function IssuesScreen({ theme, layout, navigation, openSettings, composer
           </View>
         ) : null}
         <View style={styles.statusCell}>
-          <StatusBadge theme={theme} status={item.status} category={item.statusCategory} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Move ${item.key} to another status`}
+            onPress={(event) => {
+              event.stopPropagation();
+              setTransitionIssue(item);
+            }}
+          >
+            <StatusBadge theme={theme} status={item.status} category={item.statusCategory} />
+          </Pressable>
         </View>
         {isWide ? (
           <Text style={[styles.mutedText, styles.updatedCell]}>
@@ -276,7 +337,12 @@ export function IssuesScreen({ theme, layout, navigation, openSettings, composer
           </Text>
         ) : null}
         {isWide ? <View style={styles.estimateCell}>{renderEstimateCell(item)}</View> : null}
-        <View style={styles.actionCell}>{renderStartButton(item)}</View>
+        <View style={styles.actionCell}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            {renderDialogButton(item)}
+            {renderStartButton(item)}
+          </View>
+        </View>
       </Pressable>
     );
   }
@@ -286,6 +352,7 @@ export function IssuesScreen({ theme, layout, navigation, openSettings, composer
       <View style={styles.headerRow}>
         <Text style={[styles.headerText, styles.keyCell]}>ID</Text>
         <Text style={[styles.headerText, styles.titleCell]}>TITLE / CONTEXT</Text>
+        {isWide ? <Text style={[styles.headerText, styles.spCell]}>SP</Text> : null}
         {isWide ? <Text style={[styles.headerText, styles.assigneeCell]}>ASSIGNEE</Text> : null}
         <Text style={[styles.headerText, styles.statusCell]}>STATUS</Text>
         {isWide ? <Text style={[styles.headerText, styles.updatedCell]}>UPDATED</Text> : null}
@@ -297,7 +364,10 @@ export function IssuesScreen({ theme, layout, navigation, openSettings, composer
 
   function renderEmptyList() {
     if (issues.isPending) return <Text style={styles.hint}>Loading…</Text>;
-    if (issues.isSuccess) return <Text style={styles.hint}>No issues.</Text>;
+    if (searchedIssues.length > 0) return <Text style={styles.hint}>No issues in this tab.</Text>;
+    if (issues.isSuccess) {
+      return <Text style={styles.hint}>{trimmedQuery ? `No issues match "${trimmedQuery}".` : "No issues."}</Text>;
+    }
     return null;
   }
 
@@ -305,11 +375,14 @@ export function IssuesScreen({ theme, layout, navigation, openSettings, composer
     <View style={styles.screen}>
       <View style={styles.toolbar}>
         {SCOPE_TABS.map((tab) =>
-          renderChip({ isActive: tab.scope === scope, label: tab.label, onPress: () => {
-            setScope(tab.scope);
-            setStatusFilter("all");
-          },
-        }),
+          renderChip({
+            isActive: tab.scope === scope,
+            label: tab.label,
+            onPress: () => {
+              setScope(tab.scope);
+              setWorkflowTab("general");
+            },
+          }),
         )}
       </View>
       <View style={styles.toolbar}>
@@ -340,8 +413,8 @@ export function IssuesScreen({ theme, layout, navigation, openSettings, composer
         </Pressable>
       </View>
       <View style={styles.toolbar}>
-        {statusChips.map((chip) =>
-          renderChip({ isActive: chip.filter === statusFilter, label: chip.label, onPress: () => setStatusFilter(chip.filter) }),
+        {workflowChips.map((chip) =>
+          renderChip({ isActive: chip.tab === workflowTab, label: chip.label, onPress: () => setWorkflowTab(chip.tab) }),
         )}
       </View>
       {issues.error ? (
@@ -352,24 +425,42 @@ export function IssuesScreen({ theme, layout, navigation, openSettings, composer
           </Pressable>
         </View>
       ) : null}
-      <View style={styles.table}>
-        {renderHeader()}
-        <FlatList
-          style={{ flex: 1, minHeight: 0 }}
-          data={visibleIssues}
-          keyExtractor={(issue) => issue.key}
-          renderItem={renderIssue}
-          ListEmptyComponent={renderEmptyList()}
+      {requestedIssue.error ? (
+        <Text style={styles.error}>
+          Could not open {requestedKey}: {requestedIssue.error.message}
+        </Text>
+      ) : null}
+      {selectedIssue ? (
+        <IssueDetailPane
+          theme={theme}
+          issue={selectedIssue}
+          starter={starter}
+          estimate={estimates.estimatesByKey[selectedIssue.key]}
+          onEstimate={estimates.startEstimate}
+          onClose={() => setSelectedIssue(null)}
+          Body={IssueDetailBody}
         />
-      </View>
+      ) : (
+        <View style={styles.table}>
+          {renderHeader()}
+          <FlatList
+            style={{ flex: 1, minHeight: 0 }}
+            data={visibleIssues}
+            keyExtractor={(issue) => issue.key}
+            renderItem={renderIssue}
+            ListEmptyComponent={renderEmptyList()}
+          />
+        </View>
+      )}
       <IssueDetailModal
         theme={theme}
-        issue={selectedIssue}
+        issue={modalIssue}
         starter={starter}
-        estimate={selectedIssue ? estimates.estimatesByKey[selectedIssue.key] : undefined}
+        estimate={modalIssue ? estimates.estimatesByKey[modalIssue.key] : undefined}
         onEstimate={estimates.startEstimate}
-        onClose={() => setSelectedIssue(null)}
+        onClose={() => setModalIssue(null)}
       />
+      <StatusTransitionModal theme={theme} issue={transitionIssue} onClose={() => setTransitionIssue(null)} />
     </View>
   );
 }

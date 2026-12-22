@@ -1,5 +1,5 @@
 import { type PluginSurfaceProps, useRpc, useSettings } from "@getpaseo/plugin/client";
-import { useToast } from "@getpaseo/plugin/client/react-native";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import {
   SettingsAction,
   SettingsCard,
@@ -34,11 +34,25 @@ const CONNECTION_FIELDS: SettingsField[] = [
 ];
 
 const QUERY_FIELDS: SettingsField[] = [
-  { field: "myIssuesJql", label: "My issues JQL", hint: "Empty reads JIRA_MY_ISSUES_JQL, then assignee = currentUser() AND statusCategory != Done." },
+  {
+    field: "sprintJql",
+    label: "Sprint JQL",
+    hint: "Current sprint tab. Empty reads JIRA_SPRINT_JQL, then assignee = currentUser() AND sprint in openSprints().",
+  },
+  {
+    field: "myIssuesJql",
+    label: "My issues JQL",
+    hint: "My tasks tab. Empty reads JIRA_MY_ISSUES_JQL, then assignee = currentUser() AND statusCategory != Done.",
+  },
   {
     field: "searchScopeJql",
     label: "Search scope JQL",
-    hint: "Must be bounded, for example project in (ABC). Empty reads JIRA_SEARCH_SCOPE_JQL, then updated >= -20d.",
+    hint: "Search all tab. Must be bounded, for example project in (ABC). Empty reads JIRA_SEARCH_SCOPE_JQL, then updated >= -20d.",
+  },
+  {
+    field: "storyPointsField",
+    label: "Story points field",
+    hint: "Empty reads JIRA_STORY_POINTS_FIELD, then customfield_10206. customfield_10016, customfield_10026 and storyPointEstimate are read as fallbacks.",
   },
 ];
 

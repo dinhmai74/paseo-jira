@@ -1,17 +1,35 @@
 /// <reference types="node" />
 import { ENV_NAMES, missingConnectionFields } from "./env";
-import { ISSUE_KEY_PATTERN, type IssueScope, type JiraIssue, type JiraTransition, type StatusCategory } from "../shared/jira";
+import {
+  ISSUE_KEY_PATTERN,
+  type IssueScope,
+  type JiraComment,
+  type JiraIssue,
+  type JiraIssueDetail,
+  type JiraTransition,
+  type StatusCategory,
+} from "../shared/jira";
 import type { JiraSettings } from "../shared/settings";
 
 const ISSUE_FIELDS = ["summary", "issuetype", "status", "updated", "priority", "assignee", "parent", "project"];
-const MAX_RESULTS = 50;
+const DEFAULT_STORY_POINTS_FIELD = "customfield_10206";
+/** Read after the configured field, because other sites keep story points in a different custom field. */
+const STORY_POINT_FALLBACK_FIELDS = ["customfield_10016", "customfield_10026", "storyPointEstimate"];
+const SEARCH_PAGE_SIZE = 100;
+const SEARCH_MAX_RESULTS = 50;
 /** Which issues each scope lists when neither the settings nor the environment say otherwise. */
 export const DEFAULT_SCOPE_JQL = {
+  sprint: "assignee = currentUser() AND sprint in openSprints()",
   mine: "assignee = currentUser() AND statusCategory != Done",
   /** Newest first, so the cut keeps the most recently updated tickets. */
   all: "updated >= -20d",
 } as const;
+const ORDER_BY_WORD = /^ORDER\s+BY\s+/i;
+const DEFAULT_ORDER_BY = "ORDER BY updated DESC";
 const ERROR_BODY_PREVIEW_CHARS = 300;
+/** Jira inlines a bounded slice of comments on the issue itself, so more may need their own call. */
+const INLINE_COMMENT_LIMIT = 20;
+const MAX_COMMENTS = 50;
 
 interface JiraSearchResponse {
   issues: {
@@ -25,8 +43,11 @@ interface JiraSearchResponse {
       assignee: { displayName: string; avatarUrls: Record<string, string> } | null;
       parent?: { fields: { summary: string } };
       project: { name: string };
+      [field: string]: unknown;
     };
   }[];
+  nextPageToken?: string;
+  isLast?: boolean;
 }
 
 interface JiraIssueBriefResponse {
@@ -35,6 +56,19 @@ interface JiraIssueBriefResponse {
     issuetype: { name: string };
     parent?: { fields: { summary: string } };
     description: string | null;
+  };
+}
+
+interface JiraIssueDetailResponse {
+  fields: {
+    /** Wiki markup, not ADF: v2 renders the document to text for us. */
+    description: string | null;
+    reporter: { displayName: string } | null;
+    comment?: {
+      comments: { id: string; author?: { displayName: string }; created?: string; body?: string }[];
+      total?: number;
+    };
+    attachment?: { id: string; filename: string; mimeType: string; size: number; content?: string }[];
   };
 }
 
@@ -75,8 +109,11 @@ interface SearchIssuesParams {
   query: string;
 }
 
+/** A stored URL may be the bare host, which `fetch` cannot use without a scheme. */
 function getSiteUrl(settings: JiraSettings): string {
-  return settings.siteUrl.trim().replace(/\/+$/, "");
+  const trimmed = settings.siteUrl.trim().replace(/\/+$/, "");
+  if (!trimmed || /^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
 }
 
 async function requestJira<T>({ settings, path, body }: JiraRequest): Promise<T> {
@@ -110,23 +147,58 @@ function toStatusCategory(key: string): StatusCategory {
   return "new";
 }
 
+/**
+ * Splits the trailing `ORDER BY` off a JQL filter so the filter can still be wrapped in parentheses.
+ * The scan ignores quoted text, because `text ~ "order by"` is a value rather than a sort clause.
+ */
+export function splitTrailingOrderBy(jql: string): { filter: string; orderBy: string } {
+  const trimmed = jql.trim();
+  let orderByIndex = -1;
+  let quote: string | null = null;
+  for (let index = 0; index < trimmed.length; index += 1) {
+    const char = trimmed[index];
+    if (quote) {
+      if (char === "\\") index += 1;
+      else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'") quote = char;
+    else if (index > 0 && /\s/.test(trimmed[index - 1]) && ORDER_BY_WORD.test(trimmed.slice(index))) orderByIndex = index;
+  }
+  if (orderByIndex < 0) return { filter: trimmed, orderBy: DEFAULT_ORDER_BY };
+  return { filter: trimmed.slice(0, orderByIndex).trim(), orderBy: trimmed.slice(orderByIndex).trim() };
+}
+
+/** Reads story points from the configured field, then the usual fallbacks, keeping `0` as a real value. */
+function extractStoryPoints(fields: Record<string, unknown>, configuredField: string): number | null {
+  for (const field of new Set([configuredField, ...STORY_POINT_FALLBACK_FIELDS])) {
+    const value = fields[field];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+  }
+  return null;
+}
+
+function storyPointsField(settings: JiraSettings): string {
+  return settings.storyPointsField.trim() || DEFAULT_STORY_POINTS_FIELD;
+}
+
+function searchFields(settings: JiraSettings): string[] {
+  return [...new Set([...ISSUE_FIELDS, storyPointsField(settings), ...STORY_POINT_FALLBACK_FIELDS])];
+}
+
 export function buildSearchJql({ settings, scope, query }: SearchIssuesParams): string {
   const trimmedQuery = query.trim();
   if (ISSUE_KEY_PATTERN.test(trimmedQuery)) return `key = ${trimmedQuery.toUpperCase()}`;
-  const scopeJql = scope === "mine" ? settings.myIssuesJql.trim() : settings.searchScopeJql.trim();
-  const clauses = [scopeJql || DEFAULT_SCOPE_JQL[scope]].map((clause) => `(${clause})`);
+  const scopeJql =
+    scope === "sprint" ? settings.sprintJql : scope === "mine" ? settings.myIssuesJql : settings.searchScopeJql;
+  const { filter, orderBy } = splitTrailingOrderBy(scopeJql.trim() || DEFAULT_SCOPE_JQL[scope]);
+  const clauses = [`(${filter})`];
   if (trimmedQuery) clauses.push(`text ~ "${trimmedQuery.replace(/["\\]/g, "\\$&")}"`);
-  return `${clauses.join(" AND ")} ORDER BY updated DESC`;
+  return `${clauses.join(" AND ")} ${orderBy}`;
 }
 
-export async function searchIssues(params: SearchIssuesParams): Promise<JiraIssue[]> {
-  const { settings } = params;
-  const response = await requestJira<JiraSearchResponse>({
-    settings,
-    path: "/rest/api/3/search/jql",
-    body: { jql: buildSearchJql(params), fields: ISSUE_FIELDS, maxResults: MAX_RESULTS },
-  });
-  return response.issues.map(({ key, fields }) => ({
+function toJiraIssue(settings: JiraSettings, { key, fields }: JiraSearchResponse["issues"][number]): JiraIssue {
+  return {
     key,
     summary: fields.summary,
     issueType: fields.issuetype.name,
@@ -138,7 +210,54 @@ export async function searchIssues(params: SearchIssuesParams): Promise<JiraIssu
     context: fields.parent?.fields.summary ?? fields.project.name,
     url: `${getSiteUrl(settings)}/browse/${key}`,
     updatedAt: fields.updated,
-  }));
+    storyPoints: extractStoryPoints(fields, storyPointsField(settings)),
+  };
+}
+
+/** Collects one page. An exact key or the open-ended search scope stops at the first page. */
+async function collectSearchPages({ settings, scope, query }: SearchIssuesParams): Promise<JiraSearchResponse["issues"]> {
+  if (scope === "all" || ISSUE_KEY_PATTERN.test(query.trim())) {
+    const response = await requestJira<JiraSearchResponse>({
+      settings,
+      path: "/rest/api/3/search/jql",
+      body: { jql: buildSearchJql({ settings, scope, query }), fields: searchFields(settings), maxResults: SEARCH_MAX_RESULTS },
+    });
+    return response.issues;
+  }
+  const jql = buildSearchJql({ settings, scope, query });
+  const pages: JiraSearchResponse["issues"] = [];
+  const seenTokens = new Set<string>();
+  let nextPageToken: string | null = null;
+  for (;;) {
+    const response: JiraSearchResponse = await requestJira<JiraSearchResponse>({
+      settings,
+      path: "/rest/api/3/search/jql",
+      body: {
+        jql,
+        fields: searchFields(settings),
+        maxResults: SEARCH_PAGE_SIZE,
+        ...(nextPageToken ? { nextPageToken } : {}),
+      },
+    });
+    pages.push(...response.issues);
+    const token: string | undefined = response.nextPageToken;
+    // A repeated token would loop forever, so a buggy or misconfigured server still terminates.
+    if (!token || response.isLast === true || seenTokens.has(token)) return pages;
+    seenTokens.add(token);
+    nextPageToken = token;
+  }
+}
+
+export async function searchIssues(params: SearchIssuesParams): Promise<JiraIssue[]> {
+  const issues = await collectSearchPages(params);
+  const seenKeys = new Set<string>();
+  return issues
+    .filter(({ key }) => {
+      if (seenKeys.has(key)) return false;
+      seenKeys.add(key);
+      return true;
+    })
+    .map((issue) => toJiraIssue(params.settings, issue));
 }
 
 export async function fetchCurrentUserName(settings: JiraSettings): Promise<string> {
@@ -193,4 +312,133 @@ export async function fetchIssueBrief({ settings, key }: { settings: JiraSetting
     parentSummary: fields.parent?.fields.summary ?? null,
     description: fields.description ?? "",
   };
+}
+
+/**
+ * The content path of an attachment URL, or empty when it is not a Jira content endpoint.
+ *
+ * Dropping the host here means the image call can only ever reach the configured site, because it
+ * re-validates the path before sending credentials.
+ */
+function attachmentContentPath(content: string | undefined): string {
+  if (!content) return "";
+  const match = content.match(/\/rest\/api\/(?:2|3)\/attachment\/content\/[A-Za-z0-9_-]+/);
+  return match ? match[0] : "";
+}
+
+interface JiraCommentPage {
+  comments: { id: string; author?: { displayName: string }; created?: string; body?: string }[];
+  total?: number;
+}
+
+function toComment(comment: JiraCommentPage["comments"][number]): JiraComment {
+  return {
+    id: comment.id,
+    authorName: comment.author?.displayName ?? "Unknown",
+    createdAt: comment.created ?? "",
+    body: comment.body ?? "",
+  };
+}
+
+/**
+ * The description, reporter, comments and attachments of one ticket.
+ *
+ * API v2 is used because it returns the description and comment bodies as Jira wiki markup rather
+ * than an ADF tree, which keeps rendering in `shared/wiki-text.ts` instead of a full ADF walker.
+ */
+export async function fetchIssueDetail({
+  settings,
+  key,
+}: {
+  settings: JiraSettings;
+  key: string;
+}): Promise<JiraIssueDetail> {
+  const { fields } = await requestJira<JiraIssueDetailResponse>({
+    settings,
+    path: `/rest/api/2/issue/${encodeURIComponent(key)}?fields=description,reporter,comment,attachment`,
+  });
+  const inlineComments = fields.comment?.comments ?? [];
+  const totalComments = fields.comment?.total ?? inlineComments.length;
+  // Fetch the rest only when Jira's inline slice was capped, so the common ticket costs one call.
+  const olderComments =
+    totalComments > inlineComments.length && inlineComments.length >= INLINE_COMMENT_LIMIT
+      ? await requestJira<JiraCommentPage>({
+          settings,
+          path: `/rest/api/2/issue/${encodeURIComponent(key)}/comment?startAt=${inlineComments.length}&maxResults=${
+            MAX_COMMENTS - inlineComments.length
+          }`,
+        }).catch(() => null)
+      : null;
+  const comments = [...inlineComments, ...(olderComments?.comments ?? [])]
+    .slice(0, MAX_COMMENTS)
+    .map(toComment);
+  return {
+    key,
+    description: fields.description ?? "",
+    reporterName: fields.reporter?.displayName ?? null,
+    comments,
+    attachments: (fields.attachment ?? []).map(({ id, filename, mimeType, size, content }) => ({
+      id,
+      filename,
+      mimeType,
+      sizeBytes: size,
+      contentPath: attachmentContentPath(content),
+    })),
+  };
+}
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Only what an attachment row can point at: Jira's own content path, no scheme and no host. */
+const ATTACHMENT_CONTENT_PATH = /^\/rest\/api\/(?:2|3)\/attachment\/content\/[A-Za-z0-9_-]+$/;
+
+export interface AttachmentImage {
+  /** Standard base64, ready for a data URL. */
+  base64: string;
+  mimeType: string;
+}
+
+/**
+ * Reads one attachment's bytes from Jira.
+ *
+ * Jira serves attachment content only to an authenticated request, so the browser or app cannot load
+ * `content` URLs directly and the daemon has to stream them. `contentPath` comes from a caller, so it
+ * is matched against Jira's own content path first: that keeps the API token from being sent to any
+ * other host.
+ */
+export async function fetchAttachmentImage({
+  settings,
+  contentPath,
+}: {
+  settings: JiraSettings;
+  contentPath: string;
+}): Promise<AttachmentImage> {
+  const path = contentPath.trim();
+  if (!ATTACHMENT_CONTENT_PATH.test(path)) throw new Error("That attachment path is not a Jira attachment content path.");
+  const missing = missingConnectionFields(settings);
+  if (missing.length > 0) throw new Error("Set the Jira site URL, email and API token before opening attachments.");
+  const credentials = Buffer.from(`${settings.email}:${settings.apiToken}`).toString("base64");
+  const response = await fetch(`${getSiteUrl(settings)}${path}`, {
+    headers: { Authorization: `Basic ${credentials}` },
+    redirect: "follow",
+  });
+  if (!response.ok) throw new Error(`Jira ${response.status} on ${path}`);
+  const mimeType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (!mimeType.startsWith("image/")) throw new Error(`That attachment is ${mimeType || "not an image"}, not an image.`);
+  const declaredLength = Number(response.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_IMAGE_BYTES) {
+    throw new Error("That image is larger than 5 MB.");
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  // The declared length can lie or be absent, so the real size is checked as well.
+  if (bytes.byteLength > MAX_IMAGE_BYTES) throw new Error("That image is larger than 5 MB.");
+  return { base64: Buffer.from(bytes).toString("base64"), mimeType };
+}
+
+/** One issue by key, so a branch ticket can be opened without being in the active list. */
+export async function fetchIssueByKey({ settings, key }: { settings: JiraSettings; key: string }): Promise<JiraIssue> {
+  const issue = await requestJira<JiraSearchResponse["issues"][number]>({
+    settings,
+    path: `/rest/api/3/issue/${encodeURIComponent(key)}?fields=${searchFields(settings).join(",")}`,
+  });
+  return toJiraIssue(settings, issue);
 }
