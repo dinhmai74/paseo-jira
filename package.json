@@ -2,10 +2,11 @@
   "name": "paseo-jira",
   "private": true,
   "version": "0.3.0",
+  "license": "MIT",
   "description": "Paseo plugin: list Jira Cloud tickets and create worktree workspaces from them",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tranhuywin/paseo-jira.git"
+    "url": "git+https://github.com/dinhmai74/paseo-jira.git"
   },
   "keywords": [
     "paseo",

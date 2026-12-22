@@ -1,32 +1,36 @@
 # paseo-jira
 
-![version](https://img.shields.io/github/package-json/v/tranhuywin/paseo-jira)
+![version](https://img.shields.io/github/package-json/v/dinhmai74/paseo-jira)
 
 A [Paseo](https://paseo.sh) plugin that lists your Jira Cloud tickets and creates a worktree workspace from any of them, with the branch, worktree name and title suggested from the ticket.
+
+A fork of [tranhuywin/paseo-jira](https://github.com/tranhuywin/paseo-jira) that adds sprint and task views, workflow tabs, story points, a ticket detail view and child tickets. Behaviour ported from [jira.nvim](https://github.com/dinhmai74/jira.nvim) is MIT, see [License](#license).
 
 ![Jira ticket list with sample issues](assets/ticket-list.png)
 
 ## Features
 
-- **Jira screen** in the sidebar: a table of tickets with key, title, context (parent epic or project), assignee, status and last update.
-- **Two scopes**: *Assigned to me* and *Search all*. Type a key such as `ABC-123` to jump to that ticket, or any text for a full-text search.
-- **Status filter chips** with counts (In progress, To do, Done), grouped by Jira status category, so custom workflow names still get the right colour.
+- **Jira screen** in the sidebar: a table of tickets with key, title, context (parent epic or project), story points, assignee, status and last update.
+- **Three scopes**: *Current sprint* (the default), *My tasks* and *Search all*, each driven by its own JQL setting. *Current sprint* and *My tasks* page through every Jira result, so search and tab counts cover your whole list rather than one page.
+- **Five workflow tabs** with counts: *General*, *Backlog*, *In development*, *Ready for review* and *Other*. Tickets are placed by status name first and status category second, so custom workflow names still land in the right tab.
+- **Search**: on *Current sprint* and *My tasks* the query filters the loaded tickets locally by key, summary or context, with no round trip. Typing an exact key such as `ABC-123` looks that ticket up directly on any scope, and *Search all* runs a Jira full-text query.
 - **Start →** on every row creates a workspace in one click using the suggested names and opens an empty agent chat in it.
-- **Ticket detail**: open a ticket to review its metadata, edit the branch, worktree name, title, base ref and project, pick the agent's model, thinking level and mode, and turn off *Start agent* to only create the workspace.
+- **Ticket detail**: open a ticket to read its description, reporter, comments and image attachments, and to edit the branch, worktree name, title, base ref and project, pick the agent's model, thinking level and mode, or turn off *Start agent* to only create the workspace. The detail opens in a full width pane in the screen; the row's dialog button opens the narrow dialog instead.
+- **Children**: the detail lists the children of the open ticket, meaning Sub-tasks under a Task or Story and the Tasks and Stories under an Epic, with an *Only mine* filter. Opening a child keeps the parent, and *Back* returns to it.
+- **Status moves** from three places: a row's status badge, the ticket detail, and the workspace header button.
 - **Estimate** on every row: a read-only agent maps the change in the default project and shows a size range in changed lines, the files it expects to touch, and the count of Blocker and High open questions. The ticket detail lists every open question by rank, the work outside the repo and the files. It runs only when pressed, takes about a minute, and keeps results until the plugin restarts.
-- **Command Center**: `Jira: worktree from ticket` opens the screen from ⌘K.
-- **Ticket status button**: a workspace whose branch (or title) contains a key such as `ABC-123` gets a header button. It lists the transitions Jira allows from the current status and moves the ticket in one click, with an *Open in Jira* link to the ticket.
+- **Command Center**: `Jira: worktree from ticket` opens the screen from ⌘K, and `Jira: current ticket` opens the ticket a workspace is named after, read from its branch or title.
 
 ## Requirements
 
-- Paseo `>=0.12.0-beta.1` with plugins enabled (Settings → Plugins → Enable plugins).
+- Paseo `>=0.20.0` with plugins enabled (Settings → Plugins → Enable plugins).
 - A Jira Cloud site and an [Atlassian API token](https://id.atlassian.com/manage-profile/security/api-tokens).
 - The target project registered in Paseo as a git project.
 
 ## Install
 
 ```bash
-git clone https://github.com/tranhuywin/paseo-jira.git
+git clone https://github.com/dinhmai74/paseo-jira.git
 cd paseo-jira
 npm install
 paseo plugin install "$PWD"
@@ -39,11 +43,13 @@ Open Settings → Plugins → Jira, fill in the fields below, press **Save**, th
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| Site URL | empty | `https://your-site.atlassian.net`. Empty reads `JIRA_WORKSPACE_URL` |
+| Site URL | empty | `https://your-site.atlassian.net`. A host without a scheme gets `https://` added. Empty reads `JIRA_WORKSPACE_URL` |
 | Email | empty | Atlassian account email. Empty reads `JIRA_EMAIL` |
 | API token | empty | Atlassian API token. Empty reads `JIRA_API_TOKEN` |
-| My issues JQL | `assignee = currentUser() AND statusCategory != Done` | Query for *Assigned to me*. Empty reads `JIRA_MY_ISSUES_JQL` |
+| Sprint JQL | `assignee = currentUser() AND sprint in openSprints()` | Query for *Current sprint*. Empty reads `JIRA_SPRINT_JQL` |
+| My issues JQL | `assignee = currentUser() AND statusCategory != Done` | Query for *My tasks*. Empty reads `JIRA_MY_ISSUES_JQL` |
 | Search scope JQL | `updated >= -20d` | Query for *Search all*: only tickets updated in the last 20 days. Jira requires a bounded query, for example `project in (ABC)`. Empty reads `JIRA_SEARCH_SCOPE_JQL` |
+| Story points field | `customfield_10206` | Custom field id holding story points. `customfield_10016`, `customfield_10026` and `storyPointEstimate` are read as fallbacks. Empty reads `JIRA_STORY_POINTS_FIELD` |
 | Default project path | empty | Root path of the Paseo project to branch from. Empty picks the first git project |
 | Bug branch prefix | `fix` | Prefix for tickets of type Bug |
 | Other branch prefix | `feature` | Prefix for every other type |
@@ -65,8 +71,10 @@ A setting left empty reads the process environment, then a `.env` file. The matc
 | `JIRA_WORKSPACE_URL` | Site URL |
 | `JIRA_EMAIL` | Email |
 | `JIRA_API_TOKEN` | API token |
+| `JIRA_SPRINT_JQL` | Sprint JQL |
 | `JIRA_MY_ISSUES_JQL` | My issues JQL |
 | `JIRA_SEARCH_SCOPE_JQL` | Search scope JQL |
+| `JIRA_STORY_POINTS_FIELD` | Story points field |
 
 The daemon reads `.env` from the working directory and its parents, the plugin directory and the Paseo home (`${PASEO_HOME:-~/.paseo}`). The nearest file wins, `export` prefixes, quotes and `#` comments are accepted, and unquoted line breaks end the value. So a global Jira token works for every project:
 
@@ -76,7 +84,7 @@ JIRA_EMAIL=you@example.com
 JIRA_API_TOKEN=your-token
 ```
 
-Nothing from the environment is stored; only the resolved values reach your Jira site.
+Nothing from the environment is stored; only the resolved values reach your Jira site. A `.env` file holds a real API token, so it is ignored by git and should stay untracked.
 
 ## Naming
 
@@ -103,15 +111,29 @@ With a *Naming prompt* set, a short-lived agent on the naming model writes the t
 ## Limits
 
 - Jira Cloud only; Jira Server and Data Center use a different search API.
-- Each query returns the 50 most recently updated tickets, and *Search all* keeps only tickets updated in the last 20 days unless the Search scope JQL or `JIRA_SEARCH_SCOPE_JQL` says otherwise.
+- *Current sprint* and *My tasks* page through every result, 100 per request, so tab counts and search cover your whole list. *Search all* and an exact key lookup stop at the 50 most recently updated tickets, and *Search all* keeps only tickets updated in the last 20 days unless the Search scope JQL or `JIRA_SEARCH_SCOPE_JQL` says otherwise.
+- Local search matches the loaded tickets only. It never merges a global Jira search into *Current sprint* or *My tasks*; type an exact key, or switch to *Search all*, to reach a ticket outside them.
+- Story points read one custom field plus three fallbacks. A site that stores points elsewhere needs *Story points field* set to its field id.
+- An attachment in a description renders as the text `[image]`. Image attachments listed on the ticket render inline, up to 5 MB each.
+- Moving a status works only through the transitions Jira offers. A transition that needs extra fields on a Jira screen fails with the Jira error.
+
+## License
+
+MIT. This is a fork of [tranhuywin/paseo-jira](https://github.com/tranhuywin/paseo-jira) and keeps its copyright. Workflow tabs, the sprint ordering and the story task resolution rules are ported from [jira.nvim](https://github.com/dinhmai74/jira.nvim), which is MIT licensed, copyright jira.nvim contributors.
 
 ## Development
 
 ```bash
 npm install
 npm run typecheck
-paseo plugin reload paseo-jira
-paseo plugin logs paseo-jira
+paseo plugin reload paseo-jira-dev
+paseo plugin logs paseo-jira-dev
+```
+
+Install side by side with the runtime id `paseo-jira-dev` while editing, so a managed `paseo-jira` install keeps its saved settings:
+
+```bash
+paseo plugin install "$PWD" --id paseo-jira-dev
 ```
 
 | Path | Runtime |
