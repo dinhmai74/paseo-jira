@@ -4,11 +4,17 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { EstimateEntry, JiraIssue } from "../shared/jira";
 import type { IssueDetailBodyProps } from "./issue-detail-modal";
+import { ChildIssuesSection } from "./child-issues-section";
 import type { TicketWorkspaceStarter } from "./start-workspace";
 
 interface IssueDetailPaneProps {
   theme: PluginTheme;
   issue: JiraIssue;
+  /** Shows a Back affordance when the ticket was opened from a parent. */
+  onBack?: () => void;
+  parentKey?: string;
+  /** Opens a child ticket in this same pane. */
+  onOpenChild(issue: JiraIssue): void;
   starter: TicketWorkspaceStarter;
   estimate: EstimateEntry | undefined;
   onEstimate(key: string): void;
@@ -34,9 +40,13 @@ export function IssueDetailPane({
   estimate,
   onEstimate,
   onClose,
+  onBack,
+  parentKey,
+  onOpenChild,
   Body,
 }: IssueDetailPaneProps) {
   const [paneWidth, setPaneWidth] = useState(0);
+  const childrenSection = () => <ChildIssuesSection theme={theme} parentKey={issue.key} onOpen={onOpenChild} />;
   return (
     <View
       style={{
@@ -61,6 +71,24 @@ export function IssueDetailPane({
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+          {onBack ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={parentKey ? `Back to ${parentKey}` : "Back to the issue list"}
+              onPress={onBack}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 3,
+                paddingVertical: 4,
+                paddingRight: 6,
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Icon name="ChevronLeft" size={13} color={theme.colors.foregroundMuted} />
+              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{parentKey ?? "Back"}</Text>
+            </Pressable>
+          ) : null}
           <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }}>{issue.key}</Text>
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }} numberOfLines={1}>
             {issue.summary}
@@ -101,6 +129,7 @@ export function IssueDetailPane({
             onEstimate={onEstimate}
             onClose={onClose}
             isTwoColumn={paneWidth >= TWO_COLUMN_MIN_WIDTH_PX}
+            ChildrenSection={childrenSection}
           />
         ) : null}
       </View>

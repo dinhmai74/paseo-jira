@@ -214,17 +214,19 @@ function toJiraIssue(settings: JiraSettings, { key, fields }: JiraSearchResponse
   };
 }
 
-/** Collects one page. An exact key or the open-ended search scope stops at the first page. */
-async function collectSearchPages({ settings, scope, query }: SearchIssuesParams): Promise<JiraSearchResponse["issues"]> {
-  if (scope === "all" || ISSUE_KEY_PATTERN.test(query.trim())) {
-    const response = await requestJira<JiraSearchResponse>({
-      settings,
-      path: "/rest/api/3/search/jql",
-      body: { jql: buildSearchJql({ settings, scope, query }), fields: searchFields(settings), maxResults: SEARCH_MAX_RESULTS },
-    });
-    return response.issues;
-  }
-  const jql = buildSearchJql({ settings, scope, query });
+interface SearchPagesParams {
+  settings: JiraSettings;
+  jql: string;
+  maxResults: number;
+}
+
+/**
+ * Follows `nextPageToken` until Jira stops handing one out.
+ *
+ * Jira caps a single response without saying so, so callers that need every match have to page. A
+ * repeated token ends the loop so a misbehaving server cannot spin forever.
+ */
+async function collectAllPages({ settings, jql, maxResults }: SearchPagesParams): Promise<JiraSearchResponse["issues"]> {
   const pages: JiraSearchResponse["issues"] = [];
   const seenTokens = new Set<string>();
   let nextPageToken: string | null = null;
@@ -235,21 +237,33 @@ async function collectSearchPages({ settings, scope, query }: SearchIssuesParams
       body: {
         jql,
         fields: searchFields(settings),
-        maxResults: SEARCH_PAGE_SIZE,
+        maxResults,
         ...(nextPageToken ? { nextPageToken } : {}),
       },
     });
     pages.push(...response.issues);
     const token: string | undefined = response.nextPageToken;
-    // A repeated token would loop forever, so a buggy or misconfigured server still terminates.
     if (!token || response.isLast === true || seenTokens.has(token)) return pages;
     seenTokens.add(token);
     nextPageToken = token;
   }
 }
 
-export async function searchIssues(params: SearchIssuesParams): Promise<JiraIssue[]> {
-  const issues = await collectSearchPages(params);
+/** One page. A single page is enough for an exact key and for the open-ended search scope. */
+async function collectSearchPages({ settings, scope, query }: SearchIssuesParams): Promise<JiraSearchResponse["issues"]> {
+  const jql = buildSearchJql({ settings, scope, query });
+  if (scope === "all" || ISSUE_KEY_PATTERN.test(query.trim())) {
+    const response = await requestJira<JiraSearchResponse>({
+      settings,
+      path: "/rest/api/3/search/jql",
+      body: { jql, fields: searchFields(settings), maxResults: SEARCH_MAX_RESULTS },
+    });
+    return response.issues;
+  }
+  return collectAllPages({ settings, jql, maxResults: SEARCH_PAGE_SIZE });
+}
+
+function toUniqueIssues(settings: JiraSettings, issues: JiraSearchResponse["issues"]): JiraIssue[] {
   const seenKeys = new Set<string>();
   return issues
     .filter(({ key }) => {
@@ -257,7 +271,11 @@ export async function searchIssues(params: SearchIssuesParams): Promise<JiraIssu
       seenKeys.add(key);
       return true;
     })
-    .map((issue) => toJiraIssue(params.settings, issue));
+    .map((issue) => toJiraIssue(settings, issue));
+}
+
+export async function searchIssues(params: SearchIssuesParams): Promise<JiraIssue[]> {
+  return toUniqueIssues(params.settings, await collectSearchPages(params));
 }
 
 export async function fetchCurrentUserName(settings: JiraSettings): Promise<string> {
@@ -441,4 +459,30 @@ export async function fetchIssueByKey({ settings, key }: { settings: JiraSetting
     path: `/rest/api/3/issue/${encodeURIComponent(key)}?fields=${searchFields(settings).join(",")}`,
   });
   return toJiraIssue(settings, issue);
+}
+
+/**
+ * The children of one issue, paged to the end.
+ *
+ * An Epic on a real site can hold close to a hundred children, which is Jira's silent per-response
+ * cap, so a single page would truncate the list without any error. `key` is validated against
+ * `ISSUE_KEY_PATTERN` by the RPC contract before it reaches this JQL.
+ */
+export async function listChildIssues({
+  settings,
+  key,
+  onlyMine,
+}: {
+  settings: JiraSettings;
+  key: string;
+  onlyMine: boolean;
+}): Promise<JiraIssue[]> {
+  const clauses = [`parent = "${key}"`];
+  if (onlyMine) clauses.push("assignee = currentUser()");
+  const issues = await collectAllPages({
+    settings,
+    jql: `${clauses.join(" AND ")} ORDER BY updated DESC`,
+    maxResults: SEARCH_PAGE_SIZE,
+  });
+  return toUniqueIssues(settings, issues);
 }

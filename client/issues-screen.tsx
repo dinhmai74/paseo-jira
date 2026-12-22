@@ -54,6 +54,11 @@ function issueKeyFromParams(params: PluginScreenProps["params"]): string | null 
   return ISSUE_KEY_PATTERN.test(key) ? key : null;
 }
 
+function normalizeSearchQuery(query: string): string {
+  const match = query.trim().match(/^https?:\/\/[^/\s]+\/browse\/([A-Z][A-Z0-9]+-\d+)(?:[/?#]|$)/i);
+  return match?.[1].toUpperCase() ?? query;
+}
+
 function useDebouncedValue(value: string): string {
   const [debouncedValue, setDebouncedValue] = useState(value);
   useEffect(() => {
@@ -97,14 +102,18 @@ export function IssuesScreen({ theme, layout, navigation, params, openSettings, 
   const [workflowTab, setWorkflowTab] = useState<WorkflowTab>("general");
   const [query, setQuery] = useState("");
   const [selectedIssue, setSelectedIssue] = useState<JiraIssue | null>(null);
+  // Opening a child keeps the parent, so Back returns to the ticket that listed it.
+  const [parentIssue, setParentIssue] = useState<JiraIssue | null>(null);
   const [modalIssue, setModalIssue] = useState<JiraIssue | null>(null);
   const [transitionIssue, setTransitionIssue] = useState<JiraIssue | null>(null);
   const debouncedQuery = useDebouncedValue(query);
-  const trimmedQuery = query.trim();
-  const debouncedTrimmed = debouncedQuery.trim();
+  const normalizedQuery = normalizeSearchQuery(query);
+  const debouncedNormalizedQuery = normalizeSearchQuery(debouncedQuery);
+  const trimmedQuery = normalizedQuery.trim();
+  const debouncedTrimmed = debouncedNormalizedQuery.trim();
   // Sprint and My tasks already hold every match, so only an exact key or Search all goes back to Jira.
   const isKeyLookup = ISSUE_KEY_PATTERN.test(debouncedTrimmed);
-  const remoteQuery = scope === "all" ? debouncedQuery : isKeyLookup ? debouncedTrimmed : "";
+  const remoteQuery = scope === "all" ? debouncedNormalizedQuery : isKeyLookup ? debouncedTrimmed : "";
   const issues = useQuery({
     queryKey: ["issues", scope, remoteQuery],
     queryFn: () => searchIssues({ scope, query: remoteQuery }),
@@ -437,7 +446,19 @@ export function IssuesScreen({ theme, layout, navigation, params, openSettings, 
           starter={starter}
           estimate={estimates.estimatesByKey[selectedIssue.key]}
           onEstimate={estimates.startEstimate}
-          onClose={() => setSelectedIssue(null)}
+          parentKey={parentIssue?.key}
+          onBack={parentIssue ? () => {
+            setSelectedIssue(parentIssue);
+            setParentIssue(null);
+          } : undefined}
+          onOpenChild={(child) => {
+            setParentIssue(selectedIssue);
+            setSelectedIssue(child);
+          }}
+          onClose={() => {
+            setSelectedIssue(null);
+            setParentIssue(null);
+          }}
           Body={IssueDetailBody}
         />
       ) : (

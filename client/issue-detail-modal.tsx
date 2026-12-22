@@ -181,6 +181,8 @@ function InlineIssueTransitions({ theme, issue, onMoved }: InlineIssueTransition
 export interface IssueDetailBodyProps extends IssueDetailModalProps {
   issue: JiraIssue;
   isTwoColumn: boolean;
+  /** Rendered under the ticket content; the pane passes the children list, the dialog does not. */
+  ChildrenSection?: React.ComponentType;
   /** The pane and the modal differ only in where "done" goes: closed, or left open. */
   onDone?(): void;
 }
@@ -200,6 +202,7 @@ export function IssueDetailBody({
   onClose,
   isTwoColumn,
   onDone,
+  ChildrenSection,
 }: IssueDetailBodyProps) {
   const [draftOverrides, setDraftOverrides] = useState<Partial<WorktreeDraft>>({});
   const [statusOverride, setStatusOverride] = useState<MovedStatus | null>(null);
@@ -281,6 +284,13 @@ export function IssueDetailBody({
         showAllComments={showAllComments}
         onToggleComments={() => setShowAllComments((shown) => !shown)}
       />
+
+      {ChildrenSection ? (
+        <>
+          <View style={{ height: 1, backgroundColor: theme.colors.border }} />
+          <ChildrenSection />
+        </>
+      ) : null}
     </View>
   );
 

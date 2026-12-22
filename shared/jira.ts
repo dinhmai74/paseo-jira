@@ -166,6 +166,18 @@ export const getIssueRpc = defineRpc({
 });
 
 /**
+ * Children of one issue.
+ *
+ * Jira's hierarchy here is Epic/Story/Task with Sub-tasks underneath, so `parent = "KEY"` is the
+ * relation that actually holds work breakdown on a real site. `onlyMine` narrows to the caller.
+ */
+export const listChildIssuesRpc = defineRpc({
+  name: "jira.list-child-issues",
+  input: z.object({ key: issueKeySchema, onlyMine: z.boolean() }),
+  output: z.object({ issues: z.array(jiraIssueSchema) }),
+});
+
+/**
  * Attachment bytes for one image.
  *
  * Jira serves attachment content only to an authenticated request, so the daemon reads the image and
