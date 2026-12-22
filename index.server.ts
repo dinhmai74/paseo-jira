@@ -26,6 +26,17 @@ import {
   testConnectionRpc,
   transitionIssueRpc,
 } from "./shared/jira";
+import { createJobRunner, prepareDraft } from "./server/create-job";
+import { listLinkTypes } from "./server/issue-links";
+import { listCreateSprints } from "./server/jira-sprints";
+import {
+  getCreateJobRpc,
+  listCreateSprintsRpc,
+  listLinkTypesRpc,
+  prepareCreateRpc,
+  startCreateIssuesRpc,
+  startLinkCreatedRpc,
+} from "./shared/jira-create";
 import { jiraSettings } from "./shared/settings";
 
 export default function contribute(server: PluginServerContext) {
@@ -71,5 +82,34 @@ export default function contribute(server: PluginServerContext) {
   server.handle(testConnectionRpc, async () => ({
     displayName: await fetchCurrentUserName(await readSettings()),
   }));
+  const createJob = createJobRunner({ readSettings });
+  server.handle(listCreateSprintsRpc, async () => listCreateSprints(await readSettings()));
+  server.handle(prepareCreateRpc, async ({ draft }) => {
+    const prepared = prepareDraft({ settings: await readSettings(), draft });
+    return {
+      target: prepared.target,
+      issues: prepared.items.map(({ line, summary, storyPoints, images }) => ({
+        line,
+        summary,
+        storyPoints,
+        imagePaths: images.map((image) => image.resolvedPath),
+      })),
+    };
+  });
+  server.handle(startCreateIssuesRpc, async (input) => {
+    await createJob.start(input);
+    return {};
+  });
+  server.handle(getCreateJobRpc, () => ({ job: createJob.getJob() }));
+  server.handle(listLinkTypesRpc, async () => {
+    const types = await listLinkTypes(await readSettings());
+    return {
+      linkTypes: types.map(({ id, name, outward }) => ({ id, name, outward })),
+    };
+  });
+  server.handle(startLinkCreatedRpc, async (input) => {
+    await createJob.startLink(input);
+    return {};
+  });
   return () => {};
 }

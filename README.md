@@ -4,7 +4,7 @@
 
 A [Paseo](https://paseo.sh) plugin that lists your Jira Cloud tickets and creates a worktree workspace from any of them, with the branch, worktree name and title suggested from the ticket.
 
-A fork of [tranhuywin/paseo-jira](https://github.com/tranhuywin/paseo-jira) that adds sprint and task views, workflow tabs, story points, a ticket detail view and child tickets. Behaviour ported from [jira.nvim](https://github.com/dinhmai74/jira.nvim) is MIT, see [License](#license).
+A fork of [tranhuywin/paseo-jira](https://github.com/tranhuywin/paseo-jira) that adds sprint and task views, workflow tabs, story points, a ticket detail view, child tickets and bulk issue creation. Behaviour ported from [jira.nvim](https://github.com/dinhmai74/jira.nvim) is MIT, see [License](#license).
 
 ![Jira ticket list with sample issues](assets/ticket-list.png)
 
@@ -20,7 +20,14 @@ A fork of [tranhuywin/paseo-jira](https://github.com/tranhuywin/paseo-jira) that
 - **Story tasks**: the detail also resolves the open ticket to its Stories, then lists issues that are their children or link to them, across all sprints, with an *Only me* / *All assignees* filter. A Story uses itself; any other type searches linked Stories and a Story parent one hop only.
 - **Status moves** from three places: a row's status badge, the ticket detail, and the workspace header button.
 - **Estimate** on every row: a read-only agent maps the change in the default project and shows a size range in changed lines, the files it expects to touch, and the count of Blocker and High open questions. The ticket detail lists every open question by rank, the work outside the repo and the files. It runs only when pressed, takes about a minute, and keeps results until the plugin restarts.
-- **Command Center**: `Jira: worktree from ticket` opens the screen from ⌘K, `Jira: current ticket` opens the ticket a workspace is named after, and `Jira: branch tasks` opens that ticket with its Story tasks in view. Both ticket commands read the key from the workspace branch or title.
+- **Bulk create issues**: open the create screen from the **Create issues** button on the Jira screen or Command Center `Jira: create issues`.
+  - **Sprint picker**: loads active and future sprints across every board of *Default project key* (skipping boards that return 400 / do not support sprints, and showing a warning on other board failures), with *None (Backlog)* listed first. Sprints are deduplicated by id; repeated names include the board name.
+  - **Draft grammar**: start each issue with `## Summary` at the beginning of a line, optionally followed on the immediate next line by `Story points: <number>`. Lines starting with `<!--` and `<tasks>` / `</tasks>` wrappers are ignored outside fenced code blocks. Non-empty content before the first `##`, empty `##` summaries, invalid story points, unclosed fences and drafts with no headings are rejected with line numbers; `##` inside fenced code blocks stays in the description.
+  - **Markdown to ADF and local images**: converts paragraphs, `#` to `######` headings, bullet and ordered lists, fenced code blocks, blockquotes, bold, italic, strike, inline code, `http`/`https` links and bare URLs to Atlassian Document Format (ADF). Image lines (`![alt](path)` or a standalone `/`, `./`, `../` or `~/` path ending in `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` or `.bmp`) resolve as absolute paths, `~/` paths, or paths relative to *Default project path*. Each must be a regular file up to 20 MB with matching magic bytes, is uploaded as an attachment after creation, and appears in the description as `Image attachment: <filename>`. An upload failure adds a warning note while keeping the issue marked created.
+  - **Review step**: **Review & create** validates on the daemon and opens a review modal that freezes the draft text, site URL, project key, issue type, assignee (*Current user*), target sprint, issue count, summaries, story points and every full local image path that will leave the machine. If any summary was already created in the current session, the review warns about the duplicate. Starting refuses if Jira settings changed after review.
+  - **Background create job and results**: confirmation starts a daemon job polled every second while running; leaving the screen does not stop it. Issues are created one at a time (a single failure does not stop the rest, and nothing is retried automatically), then created keys are added to the chosen sprint in batches of 50. Each issue is reported as `created`, `failed` (4xx from Jira), or `unknown` (5xx, network error, timeout, or missing key) with a warning not to resubmit blindly. Partial sprint add failures list added and failed keys and warn not to resubmit the whole draft. The draft stays unchanged; results let you open one issue or click **Open all in Jira** to open the issue navigator (`issueKey in (...)`).
+  - **Link created issues**: after creation finishes, expand **Link created issues**, enter a target issue key, pick a relationship loaded from the site's issue link types, review the inline confirmation sentence, and confirm. Retrying for the same target and relationship skips already-linked keys, and per-key failures are reported without stopping the remaining links.
+- **Command Center**: `Jira: worktree from ticket` opens the screen from ⌘K, `Jira: create issues` opens the bulk create screen, `Jira: current ticket` opens the ticket a workspace is named after, and `Jira: branch tasks` opens that ticket with its Story tasks in view. Both ticket commands read the key from the workspace branch or title.
 
 ## Requirements
 
@@ -62,6 +69,8 @@ Open Settings → Plugins → Jira, fill in the fields below, press **Save**, th
 | Agent mode | `auto` | Permission mode for that agent. Empty uses the provider default |
 | Agent prompt | `Work on Jira ticket {key}.` | Prefilled in the agent chat on Start, not sent; `{key}` becomes the ticket key, `{url}` its Jira link |
 | Estimate model | `claude/claude-sonnet-5-5` | `provider/model` for **Estimate**. It runs in plan mode, so the provider must offer a read-only plan mode |
+| Default project key | empty | Jira project key for creating issues, for example ABC |
+| Default issue type | `Task` | Jira issue type for created issues, for example Task |
 
 ## Environment defaults
 
@@ -104,7 +113,8 @@ With a *Naming prompt* set, a short-lived agent on the naming model writes the t
 ## Security and data
 
 - The API token is stored as plain JSON in the plugin settings under the daemon's Paseo home (`~/.paseo`). Anyone with access to that machine account can read it.
-- Jira requests run in the daemon process and go only to the configured Jira site, through the Jira Cloud REST API v3.
+- Jira requests run in the daemon process and go only to the configured Jira site, through the Jira Cloud REST API v3 and Agile API (`/rest/agile/1.0`). In addition to reading issues and moving statuses, bulk create sends requests to create issues, upload local image files listed in the review, add issues to sprints, and create issue links.
+- Local image paths in a bulk create draft are read from the daemon machine (not a remote client), checked to be regular image files up to 20 MB with matching magic bytes, and shown in full in the review modal before uploading.
 - **Start** opens an agent chat without sending anything; nothing reaches the agent provider until you send a message.
 - **Estimate** sends the ticket key, type, summary, parent summary and description to the estimate model, which reads the default project's code in plan mode.
 - With a *Naming prompt* set, the prompt and the ticket key, type and summary go to the naming model when you open a ticket or press **Start →**.
@@ -117,10 +127,14 @@ With a *Naming prompt* set, a short-lived agent on the naming model writes the t
 - Story points read one custom field plus three fallbacks. A site that stores points elsewhere needs *Story points field* set to its field id.
 - An image embedded in a description or comment renders inline when its filename matches an image attachment on the ticket; otherwise its filename or URL shows as text. Images render up to 5 MB each.
 - Moving a status works only through the transitions Jira offers. A transition that needs extra fields on a Jira screen fails with the Jira error.
+- Bulk create drafts live in memory per host and do not survive an app reload. Create and link jobs live in daemon memory until the plugin restarts; if a job is lost on restart, the last seen results stay on screen with a warning to check Jira.
+- Bulk create does not support Sub-tasks, parent, labels, priority, assignees other than the current user, nested lists, clipboard image paste, a file picker, or undoing creation.
+- An `unknown` create outcome may still exist in Jira and needs manual checking before retrying.
+- **Open all in Jira** uses an issue navigator URL with `issueKey in (...)`, which may hit browser URL length limits for very large batches.
 
 ## License
 
-MIT. This is a fork of [tranhuywin/paseo-jira](https://github.com/tranhuywin/paseo-jira) and keeps its copyright. Workflow tabs, the sprint ordering and the story task resolution rules are ported from [jira.nvim](https://github.com/dinhmai74/jira.nvim), which is MIT licensed, copyright jira.nvim contributors.
+MIT. This is a fork of [tranhuywin/paseo-jira](https://github.com/tranhuywin/paseo-jira) and keeps its copyright. Workflow tabs, the sprint ordering, the story task resolution rules and bulk issue creation are ported from [jira.nvim](https://github.com/dinhmai74/jira.nvim), which is MIT licensed, copyright jira.nvim contributors.
 
 ## Development
 

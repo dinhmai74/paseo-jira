@@ -108,6 +108,61 @@ interface JiraRequest {
   settings: JiraSettings;
   path: string;
   body?: unknown;
+  timeoutMs?: number;
+}
+
+export class JiraRequestError extends Error {
+  readonly status: number;
+  readonly path: string;
+  readonly body: string;
+
+  constructor(status: number, path: string, body: string) {
+    super(`Jira ${status} on ${path}: ${body.slice(0, ERROR_BODY_PREVIEW_CHARS)}`);
+    this.name = "JiraRequestError";
+    this.status = status;
+    this.path = path;
+    this.body = body;
+  }
+}
+
+export function formatJiraError(body: string, fallback: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return fallback;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fallback;
+  const record = parsed as Record<string, unknown>;
+  const parts: string[] = [];
+  if (Array.isArray(record.errorMessages)) {
+    for (const message of record.errorMessages) {
+      if (typeof message === "string") {
+        const trimmed = message.trim();
+        if (trimmed) parts.push(trimmed);
+      }
+    }
+  }
+  if (record.errors && typeof record.errors === "object" && !Array.isArray(record.errors)) {
+    for (const [field, message] of Object.entries(record.errors)) {
+      if (typeof message === "string") {
+        const trimmed = message.trim();
+        if (trimmed) parts.push(`${field}: ${trimmed}`);
+      }
+    }
+  }
+  return parts.length > 0 ? parts.join("; ") : fallback;
+}
+
+export function jiraAuthorization(settings: JiraSettings): string {
+  const missing = missingConnectionFields(settings);
+  if (missing.length > 0) {
+    const names = missing.map((field) => ENV_NAMES[field]).join(", ");
+    throw new Error(
+      `Set the Jira site URL, email and API token in Settings → Plugins → Jira, or set ${names} in the environment or a .env file.`,
+    );
+  }
+  return `Basic ${Buffer.from(`${settings.email}:${settings.apiToken}`).toString("base64")}`;
 }
 
 interface SearchIssuesParams {
@@ -117,33 +172,27 @@ interface SearchIssuesParams {
 }
 
 /** A stored URL may be the bare host, which `fetch` cannot use without a scheme. */
-function getSiteUrl(settings: JiraSettings): string {
+export function getSiteUrl(settings: JiraSettings): string {
   const trimmed = settings.siteUrl.trim().replace(/\/+$/, "");
   if (!trimmed || /^https?:\/\//i.test(trimmed)) return trimmed;
   return `https://${trimmed}`;
 }
 
-async function requestJira<T>({ settings, path, body }: JiraRequest): Promise<T> {
-  const missing = missingConnectionFields(settings);
-  if (missing.length > 0) {
-    const names = missing.map((field) => ENV_NAMES[field]).join(", ");
-    throw new Error(
-      `Set the Jira site URL, email and API token in Settings → Plugins → Jira, or set ${names} in the environment or a .env file.`,
-    );
-  }
-  const credentials = Buffer.from(`${settings.email}:${settings.apiToken}`).toString("base64");
+export async function requestJira<T>({ settings, path, body, timeoutMs }: JiraRequest): Promise<T> {
   const response = await fetch(`${getSiteUrl(settings)}${path}`, {
     method: body === undefined ? "GET" : "POST",
     headers: {
-      Authorization: `Basic ${credentials}`,
+      Authorization: jiraAuthorization(settings),
       Accept: "application/json",
       "Content-Type": "application/json",
     },
     body: body === undefined ? undefined : JSON.stringify(body),
+    ...(timeoutMs === undefined
+      ? {}
+      : { signal: AbortSignal.timeout(timeoutMs) as unknown as RequestInit["signal"] }),
   });
   if (!response.ok) {
-    const detail = (await response.text()).slice(0, ERROR_BODY_PREVIEW_CHARS);
-    throw new Error(`Jira ${response.status} on ${path}: ${detail}`);
+    throw new JiraRequestError(response.status, path, await response.text());
   }
   const text = await response.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -185,7 +234,7 @@ function extractStoryPoints(fields: Record<string, unknown>, configuredField: st
   return null;
 }
 
-function storyPointsField(settings: JiraSettings): string {
+export function storyPointsField(settings: JiraSettings): string {
   return settings.storyPointsField.trim() || DEFAULT_STORY_POINTS_FIELD;
 }
 
@@ -441,9 +490,8 @@ export async function fetchAttachmentImage({
   if (!ATTACHMENT_CONTENT_PATH.test(path)) throw new Error("That attachment path is not a Jira attachment content path.");
   const missing = missingConnectionFields(settings);
   if (missing.length > 0) throw new Error("Set the Jira site URL, email and API token before opening attachments.");
-  const credentials = Buffer.from(`${settings.email}:${settings.apiToken}`).toString("base64");
   const response = await fetch(`${getSiteUrl(settings)}${path}`, {
-    headers: { Authorization: `Basic ${credentials}` },
+    headers: { Authorization: jiraAuthorization(settings) },
     redirect: "follow",
   });
   if (!response.ok) throw new Error(`Jira ${response.status} on ${path}`);
