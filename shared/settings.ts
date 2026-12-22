@@ -10,7 +10,7 @@ export const jiraSettings = defineSettings({
     email: z.string().default(""),
     apiToken: z.string().default(""),
     myIssuesJql: z.string().default("assignee = currentUser() AND statusCategory != Done"),
-    searchScopeJql: z.string().default("updated >= -90d"),
+    searchScopeJql: z.string().default("updated >= -20d"),
     defaultProjectPath: z.string().default(""),
     bugBranchPrefix: z.string().default("fix"),
     featureBranchPrefix: z.string().default("feature"),

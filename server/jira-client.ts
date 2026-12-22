@@ -1,9 +1,16 @@
 /// <reference types="node" />
+import { ENV_NAMES, missingConnectionFields } from "./env";
 import { ISSUE_KEY_PATTERN, type IssueScope, type JiraIssue, type JiraTransition, type StatusCategory } from "../shared/jira";
 import type { JiraSettings } from "../shared/settings";
 
 const ISSUE_FIELDS = ["summary", "issuetype", "status", "updated", "priority", "assignee", "parent", "project"];
 const MAX_RESULTS = 50;
+/** Which issues each scope lists when neither the settings nor the environment say otherwise. */
+export const DEFAULT_SCOPE_JQL = {
+  mine: "assignee = currentUser() AND statusCategory != Done",
+  /** Newest first, so the cut keeps the most recently updated tickets. */
+  all: "updated >= -20d",
+} as const;
 const ERROR_BODY_PREVIEW_CHARS = 300;
 
 interface JiraSearchResponse {
@@ -73,8 +80,12 @@ function getSiteUrl(settings: JiraSettings): string {
 }
 
 async function requestJira<T>({ settings, path, body }: JiraRequest): Promise<T> {
-  if (!settings.siteUrl || !settings.email || !settings.apiToken) {
-    throw new Error("Set the Jira site URL, email and API token in Settings → Plugins → Jira.");
+  const missing = missingConnectionFields(settings);
+  if (missing.length > 0) {
+    const names = missing.map((field) => ENV_NAMES[field]).join(", ");
+    throw new Error(
+      `Set the Jira site URL, email and API token in Settings → Plugins → Jira, or set ${names} in the environment or a .env file.`,
+    );
   }
   const credentials = Buffer.from(`${settings.email}:${settings.apiToken}`).toString("base64");
   const response = await fetch(`${getSiteUrl(settings)}${path}`, {
@@ -99,11 +110,11 @@ function toStatusCategory(key: string): StatusCategory {
   return "new";
 }
 
-function buildSearchJql({ settings, scope, query }: SearchIssuesParams): string {
+export function buildSearchJql({ settings, scope, query }: SearchIssuesParams): string {
   const trimmedQuery = query.trim();
   if (ISSUE_KEY_PATTERN.test(trimmedQuery)) return `key = ${trimmedQuery.toUpperCase()}`;
-  const scopeJql = scope === "mine" ? settings.myIssuesJql : settings.searchScopeJql;
-  const clauses = [scopeJql.trim()].filter(Boolean).map((clause) => `(${clause})`);
+  const scopeJql = scope === "mine" ? settings.myIssuesJql.trim() : settings.searchScopeJql.trim();
+  const clauses = [scopeJql || DEFAULT_SCOPE_JQL[scope]].map((clause) => `(${clause})`);
   if (trimmedQuery) clauses.push(`text ~ "${trimmedQuery.replace(/["\\]/g, "\\$&")}"`);
   return `${clauses.join(" AND ")} ORDER BY updated DESC`;
 }

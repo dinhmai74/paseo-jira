@@ -1,4 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { withEnvironmentDefaults } from "./server/env";
 import { estimateIssue } from "./server/estimate";
 import { fetchCurrentUserName, fetchIssueStatus, searchIssues, transitionIssue } from "./server/jira-client";
 import {
@@ -18,7 +19,7 @@ export default function contribute(server: PluginServerContext) {
   async function readSettings() {
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`Jira settings are invalid: ${state.error}`);
-    return state.values;
+    return withEnvironmentDefaults(state.values);
   }
 
   server.handle(searchIssuesRpc, async ({ scope, query }) => ({

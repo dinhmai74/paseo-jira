@@ -19,19 +19,27 @@ interface SettingsField {
 }
 
 const CONNECTION_FIELDS: SettingsField[] = [
-  { field: "siteUrl", label: "Site URL", hint: "https://your-site.atlassian.net" },
-  { field: "email", label: "Email" },
+  {
+    field: "siteUrl",
+    label: "Site URL",
+    hint: "https://your-site.atlassian.net. Empty reads JIRA_WORKSPACE_URL.",
+  },
+  { field: "email", label: "Email", hint: "Empty reads JIRA_EMAIL." },
   {
     field: "apiToken",
     label: "API token",
-    hint: "id.atlassian.com → Security → API tokens. Stored as plain JSON in ~/.paseo.",
+    hint: "id.atlassian.com → Security → API tokens. Stored as plain JSON in ~/.paseo. Empty reads JIRA_API_TOKEN.",
     isSecret: true,
   },
 ];
 
 const QUERY_FIELDS: SettingsField[] = [
-  { field: "myIssuesJql", label: "My issues JQL" },
-  { field: "searchScopeJql", label: "Search scope JQL", hint: "Must be bounded, for example project in (ABC)." },
+  { field: "myIssuesJql", label: "My issues JQL", hint: "Empty reads JIRA_MY_ISSUES_JQL, then assignee = currentUser() AND statusCategory != Done." },
+  {
+    field: "searchScopeJql",
+    label: "Search scope JQL",
+    hint: "Must be bounded, for example project in (ABC). Empty reads JIRA_SEARCH_SCOPE_JQL, then updated >= -20d.",
+  },
 ];
 
 const WORKTREE_FIELDS: SettingsField[] = [

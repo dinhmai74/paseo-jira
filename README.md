@@ -35,15 +35,15 @@ paseo plugin ls   # paseo-jira should be running
 
 ## Setup
 
-Open Settings → Plugins → Jira, fill in the fields below, press **Save**, then **Test**.
+Open Settings → Plugins → Jira, fill in the fields below, press **Save**, then **Test**. The Site URL, Email, API token and both queries also read the environment or a `.env` file when their setting is empty.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| Site URL | empty | `https://your-site.atlassian.net` |
-| Email | empty | Atlassian account email |
-| API token | empty | Atlassian API token |
-| My issues JQL | `assignee = currentUser() AND statusCategory != Done` | Query for *Assigned to me* |
-| Search scope JQL | `updated >= -90d` | Query for *Search all*. Jira requires a bounded query, for example `project in (ABC)` |
+| Site URL | empty | `https://your-site.atlassian.net`. Empty reads `JIRA_WORKSPACE_URL` |
+| Email | empty | Atlassian account email. Empty reads `JIRA_EMAIL` |
+| API token | empty | Atlassian API token. Empty reads `JIRA_API_TOKEN` |
+| My issues JQL | `assignee = currentUser() AND statusCategory != Done` | Query for *Assigned to me*. Empty reads `JIRA_MY_ISSUES_JQL` |
+| Search scope JQL | `updated >= -20d` | Query for *Search all*: only tickets updated in the last 20 days. Jira requires a bounded query, for example `project in (ABC)`. Empty reads `JIRA_SEARCH_SCOPE_JQL` |
 | Default project path | empty | Root path of the Paseo project to branch from. Empty picks the first git project |
 | Bug branch prefix | `fix` | Prefix for tickets of type Bug |
 | Other branch prefix | `feature` | Prefix for every other type |
@@ -55,6 +55,28 @@ Open Settings → Plugins → Jira, fill in the fields below, press **Save**, th
 | Agent mode | `auto` | Permission mode for that agent. Empty uses the provider default |
 | Agent prompt | `Work on Jira ticket {key}.` | Prefilled in the agent chat on Start, not sent; `{key}` becomes the ticket key, `{url}` its Jira link |
 | Estimate model | `claude/claude-sonnet-5-5` | `provider/model` for **Estimate**. It runs in plan mode, so the provider must offer a read-only plan mode |
+
+## Environment defaults
+
+A setting left empty reads the process environment, then a `.env` file. The matching process variable wins over the file, and a filled setting always wins over both.
+
+| Variable | Setting |
+| --- | --- |
+| `JIRA_WORKSPACE_URL` | Site URL |
+| `JIRA_EMAIL` | Email |
+| `JIRA_API_TOKEN` | API token |
+| `JIRA_MY_ISSUES_JQL` | My issues JQL |
+| `JIRA_SEARCH_SCOPE_JQL` | Search scope JQL |
+
+The daemon reads `.env` from the working directory and its parents, the plugin directory and the Paseo home (`${PASEO_HOME:-~/.paseo}`). The nearest file wins, `export` prefixes, quotes and `#` comments are accepted, and unquoted line breaks end the value. So a global Jira token works for every project:
+
+```bash
+JIRA_WORKSPACE_URL=https://your-site.atlassian.net
+JIRA_EMAIL=you@example.com
+JIRA_API_TOKEN=your-token
+```
+
+Nothing from the environment is stored; only the resolved values reach your Jira site.
 
 ## Naming
 
@@ -81,7 +103,7 @@ With a *Naming prompt* set, a short-lived agent on the naming model writes the t
 ## Limits
 
 - Jira Cloud only; Jira Server and Data Center use a different search API.
-- Each query returns the 50 most recently updated tickets.
+- Each query returns the 50 most recently updated tickets, and *Search all* keeps only tickets updated in the last 20 days unless the Search scope JQL or `JIRA_SEARCH_SCOPE_JQL` says otherwise.
 
 ## Development
 
