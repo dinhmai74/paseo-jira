@@ -3,7 +3,7 @@ import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { IssuesScreen } from "./client/issues-screen";
 import { JiraSettingsScreen } from "./client/settings-screen";
 import { addTicketStatusButtons } from "./client/ticket-status-buttons";
-import { findIssueKey, findLeadingBranchIssueKey } from "./shared/jira";
+import { findWorkspaceIssueKey } from "./shared/jira";
 
 const ISSUES_SCREEN_ID = "issues";
 const SETTINGS_SCREEN_ID = "jira";
@@ -46,9 +46,22 @@ export default function contribute(client: PluginClientContext) {
     keywords: ["jira", "ticket", "current", "branch"],
     context: "workspace",
     onSelect({ openScreen, workspace }) {
-      // Same precedence as the header status button: the branch first, then the workspace title.
-      const key = findIssueKey(workspace.branch ?? "") ?? findIssueKey(workspace.title ?? "") ?? findLeadingBranchIssueKey(workspace.branch ?? "");
+      const key = findWorkspaceIssueKey(workspace);
       openScreen(key ? { screenId: ISSUES_SCREEN_ID, params: { issue: key } } : { screenId: ISSUES_SCREEN_ID });
+    },
+  });
+  client.addCommandCenterItem({
+    id: "branch-tasks",
+    title: "Jira: branch tasks",
+    icon: "ListChecks",
+    keywords: ["jira", "ticket", "story", "tasks", "branch"],
+    context: "workspace",
+    onSelect({ openScreen, workspace }) {
+      const key = findWorkspaceIssueKey(workspace);
+      openScreen({
+        screenId: ISSUES_SCREEN_ID,
+        params: { view: "story-tasks", ...(key ? { issue: key } : {}) },
+      });
     },
   });
   return addTicketStatusButtons(client);
