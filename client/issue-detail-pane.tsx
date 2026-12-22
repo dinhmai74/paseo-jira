@@ -5,6 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import type { EstimateEntry, JiraIssue } from "../shared/jira";
 import type { IssueDetailBodyProps } from "./issue-detail-modal";
 import { ChildIssuesSection } from "./child-issues-section";
+import { StoryTasksSection } from "./story-tasks-section";
 import type { TicketWorkspaceStarter } from "./start-workspace";
 
 interface IssueDetailPaneProps {
@@ -15,6 +16,7 @@ interface IssueDetailPaneProps {
   parentKey?: string;
   /** Opens a child ticket in this same pane. */
   onOpenChild(issue: JiraIssue): void;
+  storyTasksFirst?: boolean;
   starter: TicketWorkspaceStarter;
   estimate: EstimateEntry | undefined;
   onEstimate(key: string): void;
@@ -43,10 +45,12 @@ export function IssueDetailPane({
   onBack,
   parentKey,
   onOpenChild,
+  storyTasksFirst = false,
   Body,
 }: IssueDetailPaneProps) {
   const [paneWidth, setPaneWidth] = useState(0);
   const childrenSection = () => <ChildIssuesSection theme={theme} parentKey={issue.key} onOpen={onOpenChild} />;
+  const storyTasks = <StoryTasksSection theme={theme} issueKey={issue.key} onOpen={onOpenChild} />;
   return (
     <View
       style={{
@@ -130,6 +134,8 @@ export function IssueDetailPane({
             onClose={onClose}
             isTwoColumn={paneWidth >= TWO_COLUMN_MIN_WIDTH_PX}
             ChildrenSection={childrenSection}
+            storyTasks={storyTasks}
+            storyTasksFirst={storyTasksFirst}
           />
         ) : null}
       </View>

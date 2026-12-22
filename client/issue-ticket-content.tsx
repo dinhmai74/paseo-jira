@@ -3,16 +3,59 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { ExternalLink } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Image, Pressable, Text, View } from "react-native";
+import { Image, Pressable, Text, View, type StyleProp, type TextStyle } from "react-native";
 import { getAttachmentImageRpc, getIssueDetailRpc, type JiraAttachment, type JiraIssue, type JiraIssueDetail } from "../shared/jira";
-import { formatFileSize, parseWikiMarkup, type TextBlock } from "../shared/wiki-text";
+import { formatFileSize, parseWikiMarkup, type InlinePart, type TextBlock } from "../shared/wiki-text";
 import { formatRelativeTime } from "../shared/relative-time";
 
 const COMMENT_PREVIEW_LIMIT = 3;
 
+/**
+ * Draws one line's parts in reading order: text runs as `Text`, images as thumbnails between them.
+ * Images never sit inside `Text`, so a line holding one becomes a wrapping row, and each text run
+ * may shrink, which keeps a long sentence from pushing the image out of a narrow card.
+ */
+function InlineContent({
+  theme,
+  parts,
+  style,
+}: {
+  theme: PluginTheme;
+  parts: InlinePart[];
+  style: StyleProp<TextStyle>;
+}) {
+  const hasImage = parts.some((part) => part.kind === "image");
+  if (!hasImage) {
+    return <Text style={style}>{parts.filter((part) => part.kind === "text").map((part) => part.text).join(" ")}</Text>;
+  }
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+      {parts.map((part, index) =>
+        part.kind === "image" ? (
+          <AttachmentThumbnail key={index} theme={theme} attachment={part.attachment} startsFull />
+        ) : (
+          <Text key={index} style={[style, { flexShrink: 1 }]}>
+            {part.text}
+          </Text>
+        ),
+      )}
+    </View>
+  );
+}
+
 /** Renders the blocks `parseWikiMarkup` produces. Text only: no HTML and no Markdown. */
-function WikiBlocks({ theme, markup, dimmed }: { theme: PluginTheme; markup: string; dimmed?: boolean }) {
-  const blocks = useMemo(() => parseWikiMarkup(markup), [markup]);
+function WikiBlocks({
+  theme,
+  markup,
+  attachments,
+  dimmed,
+}: {
+  theme: PluginTheme;
+  markup: string;
+  attachments: readonly JiraAttachment[];
+  dimmed?: boolean;
+}) {
+  const blocks = useMemo(() => parseWikiMarkup(markup, attachments), [markup, attachments]);
   const body = { color: dimmed ? theme.colors.foregroundMuted : theme.colors.foreground, fontSize: 13, lineHeight: 20 };
   if (blocks.length === 0) {
     return <Text style={{ ...body, color: theme.colors.foregroundMuted }}>No description provided.</Text>;
@@ -23,30 +66,34 @@ function WikiBlocks({ theme, markup, dimmed }: { theme: PluginTheme; markup: str
         switch (block.kind) {
           case "heading":
             return (
-              <Text
+              <InlineContent
                 key={index}
+                theme={theme}
+                parts={block.parts}
                 style={{
                   color: theme.colors.foreground,
                   fontSize: block.level <= 2 ? 15 : 14,
                   fontWeight: "600",
                   marginTop: index === 0 ? 0 : 4,
                 }}
-              >
-                {block.text}
-              </Text>
+              />
             );
           case "bullet":
             return (
               <View key={index} style={{ flexDirection: "row", gap: 6, paddingLeft: 2 }}>
                 <Text style={body}>·</Text>
-                <Text style={{ ...body, flex: 1 }}>{block.text}</Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <InlineContent theme={theme} parts={block.parts} style={body} />
+                </View>
               </View>
             );
           case "ordered":
             return (
               <View key={index} style={{ flexDirection: "row", gap: 6, paddingLeft: 2 }}>
                 <Text style={body}>{block.marker}</Text>
-                <Text style={{ ...body, flex: 1 }}>{block.text}</Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <InlineContent theme={theme} parts={block.parts} style={body} />
+                </View>
               </View>
             );
           case "quote":
@@ -59,7 +106,11 @@ function WikiBlocks({ theme, markup, dimmed }: { theme: PluginTheme; markup: str
                   paddingLeft: 8,
                 }}
               >
-                <Text style={{ ...body, color: theme.colors.foregroundMuted }}>{block.text}</Text>
+                <InlineContent
+                  theme={theme}
+                  parts={block.parts}
+                  style={{ ...body, color: theme.colors.foregroundMuted }}
+                />
               </View>
             );
           case "code":
@@ -78,11 +129,7 @@ function WikiBlocks({ theme, markup, dimmed }: { theme: PluginTheme; markup: str
               </View>
             );
           default:
-            return (
-              <Text key={index} style={body}>
-                {block.text}
-              </Text>
-            );
+            return <InlineContent key={index} theme={theme} parts={block.parts} style={body} />;
         }
       })}
     </View>
@@ -91,18 +138,52 @@ function WikiBlocks({ theme, markup, dimmed }: { theme: PluginTheme; markup: str
 
 const THUMBNAIL_SIZE_PX = 96;
 
+/** Natural size of an encoded image. The web host answers only through the callback form. */
+function measureImage(uri: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    Image.getSize(
+      uri,
+      (width, height) => {
+        if (width > 0 && height > 0) resolve({ width, height });
+        else reject(new Error("The image has no size"));
+      },
+      (error: unknown) => reject(error instanceof Error ? error : new Error("The image could not be measured")),
+    );
+  });
+}
+
 /**
  * One attachment image. The bytes come through the daemon because Jira refuses unauthenticated
  * attachment requests, which is why a plain Image URL cannot be used here.
+ *
+ * `startsFull` opens it at its own aspect ratio, bounded by the available width, which keeps it
+ * inside both a full-width pane and the narrow dialog. Pressing toggles back to a thumbnail.
  */
-function AttachmentThumbnail({ theme, attachment }: { theme: PluginTheme; attachment: JiraAttachment }) {
+function AttachmentThumbnail({
+  theme,
+  attachment,
+  startsFull,
+}: {
+  theme: PluginTheme;
+  attachment: JiraAttachment;
+  startsFull?: boolean;
+}) {
   const getAttachmentImage = useRpc(getAttachmentImageRpc);
-  const [wantsFull, setWantsFull] = useState(false);
+  const [wantsFull, setWantsFull] = useState(Boolean(startsFull));
   const image = useQuery({
     queryKey: ["attachment-image", attachment.contentPath],
     queryFn: () => getAttachmentImage({ contentPath: attachment.contentPath }),
     enabled: Boolean(attachment.contentPath),
     // The bytes of a given attachment never change, so a reopened ticket costs nothing.
+    staleTime: Infinity,
+    retry: false,
+  });
+  const source = image.data ? { uri: `data:${image.data.mimeType};base64,${image.data.base64}` } : null;
+  // Measured only while shown large: a 96 px thumbnail does not need it.
+  const size = useQuery({
+    queryKey: ["attachment-image-size", attachment.contentPath],
+    queryFn: () => measureImage(source?.uri ?? ""),
+    enabled: Boolean(source) && wantsFull,
     staleTime: Infinity,
     retry: false,
   });
@@ -119,22 +200,24 @@ function AttachmentThumbnail({ theme, attachment }: { theme: PluginTheme; attach
       </Text>
     );
   }
-  const source = { uri: `data:${image.data.mimeType};base64,${image.data.base64}` };
+  if (!source) return null;
+  const natural = wantsFull ? size.data : undefined;
   return (
     <Pressable
       accessibilityRole="imagebutton"
       accessibilityLabel={`${attachment.filename}. ${wantsFull ? "Show smaller" : "Show larger"}`}
       onPress={() => setWantsFull((full) => !full)}
-      style={{ gap: 4 }}
+      style={natural ? { width: "100%", maxWidth: natural.width, gap: 4 } : { width: THUMBNAIL_SIZE_PX, gap: 4 }}
     >
       <Image
         source={source}
         resizeMode="contain"
         accessibilityLabel={attachment.filename}
         style={
-          // Percentage width with a fixed height keeps a large screenshot inside the narrow dialog card.
-          wantsFull
-            ? { alignSelf: "stretch", width: "100%", height: 280, borderRadius: 6 }
+          // A percentage width resolves against the pressable, so a large screenshot stays inside
+          // the narrow dialog card while keeping its own aspect ratio.
+          natural
+            ? { width: "100%", aspectRatio: natural.width / natural.height, borderRadius: 6 }
             : { width: THUMBNAIL_SIZE_PX, height: THUMBNAIL_SIZE_PX, borderRadius: 6 }
         }
       />
@@ -219,7 +302,7 @@ export function IssueTicketContent({
       </View>
 
       <SectionHeading theme={theme}>DESCRIPTION</SectionHeading>
-      <WikiBlocks theme={theme} markup={data.description} />
+      <WikiBlocks theme={theme} markup={data.description} attachments={data.attachments} />
 
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <SectionHeading theme={theme}>COMMENTS {data.comments.length > 0 ? `(${data.comments.length})` : ""}</SectionHeading>
@@ -250,7 +333,7 @@ export function IssueTicketContent({
               {comment.createdAt ? formatRelativeTime({ isoDate: comment.createdAt, nowMs: Date.now() }) : ""}
             </Text>
           </View>
-          <WikiBlocks theme={theme} markup={comment.body} dimmed />
+          <WikiBlocks theme={theme} markup={comment.body} attachments={data.attachments} dimmed />
         </View>
       ))}
       {hiddenCount > 0 ? (

@@ -183,6 +183,8 @@ export interface IssueDetailBodyProps extends IssueDetailModalProps {
   isTwoColumn: boolean;
   /** Rendered under the ticket content; the pane passes the children list, the dialog does not. */
   ChildrenSection?: React.ComponentType;
+  storyTasks?: ReactNode;
+  storyTasksFirst?: boolean;
   /** The pane and the modal differ only in where "done" goes: closed, or left open. */
   onDone?(): void;
 }
@@ -203,6 +205,8 @@ export function IssueDetailBody({
   isTwoColumn,
   onDone,
   ChildrenSection,
+  storyTasks,
+  storyTasksFirst = false,
 }: IssueDetailBodyProps) {
   const [draftOverrides, setDraftOverrides] = useState<Partial<WorktreeDraft>>({});
   const [statusOverride, setStatusOverride] = useState<MovedStatus | null>(null);
@@ -278,12 +282,26 @@ export function IssueDetailBody({
         </MetaRow>
       </View>
 
+      {storyTasksFirst && storyTasks ? (
+        <>
+          <View style={{ height: 1, backgroundColor: theme.colors.border }} />
+          {storyTasks}
+        </>
+      ) : null}
+
       <IssueTicketContent
         theme={theme}
         issue={issue}
         showAllComments={showAllComments}
         onToggleComments={() => setShowAllComments((shown) => !shown)}
       />
+
+      {!storyTasksFirst && storyTasks ? (
+        <>
+          <View style={{ height: 1, backgroundColor: theme.colors.border }} />
+          {storyTasks}
+        </>
+      ) : null}
 
       {ChildrenSection ? (
         <>

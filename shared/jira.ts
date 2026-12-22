@@ -53,6 +53,10 @@ export function findLeadingBranchIssueKey(branchName: string): string | null {
   return lastSegment.match(LEADING_ISSUE_KEY_PATTERN)?.[0].toUpperCase() ?? null;
 }
 
+export function findWorkspaceIssueKey({ branch, title }: { branch: string | null; title: string | null }): string | null {
+  return findIssueKey(branch ?? "") ?? findIssueKey(title ?? "") ?? findLeadingBranchIssueKey(branch ?? "");
+}
+
 const issueKeySchema = z.string().regex(ISSUE_KEY_PATTERN);
 
 export const jiraTransitionSchema = z.object({
@@ -175,6 +179,12 @@ export const listChildIssuesRpc = defineRpc({
   name: "jira.list-child-issues",
   input: z.object({ key: issueKeySchema, onlyMine: z.boolean() }),
   output: z.object({ issues: z.array(jiraIssueSchema) }),
+});
+
+export const resolveStoryTasksRpc = defineRpc({
+  name: "jira.resolve-story-tasks",
+  input: z.object({ key: issueKeySchema, onlyMine: z.boolean() }),
+  output: z.object({ storyKeys: z.array(z.string()), issues: z.array(jiraIssueSchema) }),
 });
 
 /**

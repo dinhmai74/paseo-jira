@@ -31,6 +31,7 @@ import { useStartTicketWorkspace } from "./start-workspace";
 
 const SEARCH_DEBOUNCE_MS = 400;
 const ESTIMATE_POLL_MS = 3000;
+const STORY_TASKS_VIEW = "story-tasks";
 
 const COLUMN_WIDTHS = { key: 120, sp: 44, assignee: 160, status: 170, updated: 110, estimate: 150, action: 84 };
 
@@ -119,6 +120,9 @@ export function IssuesScreen({ theme, layout, navigation, params, openScreen, op
     queryFn: () => searchIssues({ scope, query: remoteQuery }),
   });
   const requestedKey = issueKeyFromParams(params);
+  const storyTasksRequested = params.view === STORY_TASKS_VIEW;
+  const missingRequestedKey = storyTasksRequested && !requestedKey;
+  const storyTasksFirst = storyTasksRequested && selectedIssue?.key === requestedKey && !parentIssue;
   // A ticket named by a command may sit outside the active list, so it is fetched by key instead.
   const requestedIssue = useQuery({
     queryKey: ["issue", requestedKey],
@@ -126,8 +130,17 @@ export function IssuesScreen({ theme, layout, navigation, params, openScreen, op
     enabled: Boolean(requestedKey),
   });
   useEffect(() => {
-    if (requestedIssue.data) setSelectedIssue(requestedIssue.data);
-  }, [requestedIssue.data]);
+    if (requestedIssue.data) {
+      setSelectedIssue(requestedIssue.data);
+      setParentIssue(null);
+    }
+  }, [requestedIssue.data, params.view]);
+  useEffect(() => {
+    if (missingRequestedKey) {
+      setSelectedIssue(null);
+      setParentIssue(null);
+    }
+  }, [missingRequestedKey]);
   const allIssues = issues.data?.issues ?? [];
   const searchedIssues = useMemo(
     () => (scope === "all" || isKeyLookup ? allIssues : filterIssuesByQuery(allIssues, trimmedQuery)),
@@ -448,6 +461,9 @@ export function IssuesScreen({ theme, layout, navigation, params, openScreen, op
           Could not open {requestedKey}: {requestedIssue.error.message}
         </Text>
       ) : null}
+      {missingRequestedKey ? (
+        <Text style={styles.hint}>{"No Jira key in this workspace's branch or title."}</Text>
+      ) : null}
       {selectedIssue ? (
         <IssueDetailPane
           theme={theme}
@@ -468,6 +484,7 @@ export function IssuesScreen({ theme, layout, navigation, params, openScreen, op
             setSelectedIssue(null);
             setParentIssue(null);
           }}
+          storyTasksFirst={storyTasksFirst}
           Body={IssueDetailBody}
         />
       ) : (

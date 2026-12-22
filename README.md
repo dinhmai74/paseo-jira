@@ -17,6 +17,7 @@ A fork of [tranhuywin/paseo-jira](https://github.com/tranhuywin/paseo-jira) that
 - **Start →** on every row creates a workspace in one click using the suggested names and opens an empty agent chat in it.
 - **Ticket detail**: open a ticket to read its description, reporter, comments and image attachments, and to edit the branch, worktree name, title, base ref and project, pick the agent's model, thinking level and mode, or turn off *Start agent* to only create the workspace. The detail opens in a full width pane in the screen; the row's dialog button opens the narrow dialog instead.
 - **Children**: the detail lists the children of the open ticket, meaning Sub-tasks under a Task or Story and the Tasks and Stories under an Epic, with an *Only mine* filter. Opening a child keeps the parent, and *Back* returns to it.
+- **Story tasks**: the detail also resolves the open ticket to its Stories, then lists issues that are their children or link to them, across all sprints, with an *Only me* / *All assignees* filter. A Story uses itself; any other type searches linked Stories and a Story parent one hop only.
 - **Status moves** from three places: a row's status badge, the ticket detail, and the workspace header button.
 - **Estimate** on every row: a read-only agent maps the change in the default project and shows a size range in changed lines, the files it expects to touch, and the count of Blocker and High open questions. The ticket detail lists every open question by rank, the work outside the repo and the files. It runs only when pressed, takes about a minute, and keeps results until the plugin restarts.
 - **Bulk create issues**: open the create screen from the **Create issues** button on the Jira screen or Command Center `Jira: create issues`.
@@ -26,7 +27,7 @@ A fork of [tranhuywin/paseo-jira](https://github.com/tranhuywin/paseo-jira) that
   - **Review step**: **Review & create** validates on the daemon and opens a review modal that freezes the draft text, site URL, project key, issue type, assignee (*Current user*), target sprint, issue count, summaries, story points and every full local image path that will leave the machine. If any summary was already created in the current session, the review warns about the duplicate. Starting refuses if Jira settings changed after review.
   - **Background create job and results**: confirmation starts a daemon job polled every second while running; leaving the screen does not stop it. Issues are created one at a time (a single failure does not stop the rest, and nothing is retried automatically), then created keys are added to the chosen sprint in batches of 50. Each issue is reported as `created`, `failed` (4xx from Jira), or `unknown` (5xx, network error, timeout, or missing key) with a warning not to resubmit blindly. Partial sprint add failures list added and failed keys and warn not to resubmit the whole draft. The draft stays unchanged; results let you open one issue or click **Open all in Jira** to open the issue navigator (`issueKey in (...)`).
   - **Link created issues**: after creation finishes, expand **Link created issues**, enter a target issue key, pick a relationship loaded from the site's issue link types, review the inline confirmation sentence, and confirm. Retrying for the same target and relationship skips already-linked keys, and per-key failures are reported without stopping the remaining links.
-- **Command Center**: `Jira: worktree from ticket` opens the screen from ⌘K, `Jira: create issues` opens the bulk create screen, and `Jira: current ticket` opens the ticket a workspace is named after, read from its branch or title.
+- **Command Center**: `Jira: worktree from ticket` opens the screen from ⌘K, `Jira: create issues` opens the bulk create screen, `Jira: current ticket` opens the ticket a workspace is named after, and `Jira: branch tasks` opens that ticket with its Story tasks in view. Both ticket commands read the key from the workspace branch or title.
 
 ## Requirements
 
@@ -124,7 +125,7 @@ With a *Naming prompt* set, a short-lived agent on the naming model writes the t
 - *Current sprint* and *My tasks* page through every result, 100 per request, so tab counts and search cover your whole list. *Search all* and an exact key lookup stop at the 50 most recently updated tickets, and *Search all* keeps only tickets updated in the last 20 days unless the Search scope JQL or `JIRA_SEARCH_SCOPE_JQL` says otherwise.
 - Local search matches the loaded tickets only. It never merges a global Jira search into *Current sprint* or *My tasks*; type an exact key, or switch to *Search all*, to reach a ticket outside them.
 - Story points read one custom field plus three fallbacks. A site that stores points elsewhere needs *Story points field* set to its field id.
-- An attachment in a description renders as the text `[image]`. Image attachments listed on the ticket render inline, up to 5 MB each.
+- An image embedded in a description or comment renders inline when its filename matches an image attachment on the ticket; otherwise its filename or URL shows as text. Images render up to 5 MB each.
 - Moving a status works only through the transitions Jira offers. A transition that needs extra fields on a Jira screen fails with the Jira error.
 - Bulk create drafts live in memory per host and do not survive an app reload. Create and link jobs live in daemon memory until the plugin restarts; if a job is lost on restart, the last seen results stay on screen with a warning to check Jira.
 - Bulk create does not support Sub-tasks, parent, labels, priority, assignees other than the current user, nested lists, clipboard image paste, a file picker, or undoing creation.
@@ -140,9 +141,12 @@ MIT. This is a fork of [tranhuywin/paseo-jira](https://github.com/tranhuywin/pas
 ```bash
 npm install
 npm run typecheck
+npm run check:docs
 paseo plugin reload paseo-jira-dev
 paseo plugin logs paseo-jira-dev
 ```
+
+`check:docs` compares the settings and environment tables here, the Paseo version above and the environment names in `OVERVIEW.md` with the code, and fails on any row, default or name that drifts. It runs by hand; this repo has no CI.
 
 Install side by side with the runtime id `paseo-jira-dev` while editing, so a managed `paseo-jira` install keeps its saved settings:
 
