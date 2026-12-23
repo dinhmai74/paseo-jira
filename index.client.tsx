@@ -47,7 +47,11 @@ export default function contribute(client: PluginClientContext) {
     title: "Create Jira issues",
     Component: (props: PluginScreenProps) => <CreateIssuesScreen {...props} openSettings={openSettings} />,
   });
-  client.addScreen({ id: JOBS_SCREEN_ID, title: "Jira jobs", Component: JobsScreen });
+  client.addScreen({
+    id: JOBS_SCREEN_ID,
+    title: "Jira jobs",
+    Component: (props: PluginScreenProps) => <JobsScreen {...props} openSettings={openSettings} />,
+  });
   client.addSettingsScreen({ id: SETTINGS_SCREEN_ID, title: "Jira", icon: "KeyRound", Component: JiraSettingsScreen });
   client.addSidebarHeaderItem({ id: ISSUES_SCREEN_ID, title: "Jira", Component: JiraSidebarItem });
   client.addSidebarHeaderItem({ id: JOBS_SCREEN_ID, title: "Jobs", Component: JobsSidebarItem });

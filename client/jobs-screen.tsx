@@ -82,7 +82,11 @@ function Detail({ theme, label, value }: { theme: PluginTheme; label: string; va
   );
 }
 
-export function JobsScreen({ theme, layout, host, openScreen, navigation }: PluginScreenProps) {
+interface JobsScreenProps extends PluginScreenProps {
+  openSettings(): void;
+}
+
+export function JobsScreen({ theme, layout, host, openScreen, navigation, openSettings }: JobsScreenProps) {
   const paseo = usePaseo();
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -166,10 +170,15 @@ export function JobsScreen({ theme, layout, host, openScreen, navigation }: Plug
           <Text style={styles.heading}>Jobs</Text>
           <Text style={styles.muted}>Automation running on {host.label}.</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Refresh jobs" onPress={() => { void triage.refetch(); void create.refetch(); void inventory.refetch(); }} style={styles.button}>
-          <Icon name="RefreshCw" size={14} color={theme.colors.foreground} />
-          <Text style={styles.buttonText}>Refresh</Text>
-        </Pressable>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open Jira settings" onPress={openSettings} style={styles.button}>
+            <Icon name="Settings" size={14} color={theme.colors.foreground} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Refresh jobs" onPress={() => { void triage.refetch(); void create.refetch(); void inventory.refetch(); }} style={styles.button}>
+            <Icon name="RefreshCw" size={14} color={theme.colors.foreground} />
+            <Text style={styles.buttonText}>Refresh</Text>
+          </Pressable>
+        </View>
       </View>
       {triage.error ? <Text style={styles.error}>{triage.error.message}</Text> : null}
       {create.error ? <Text style={styles.error}>{create.error.message}</Text> : null}
