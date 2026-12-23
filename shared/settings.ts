@@ -26,6 +26,16 @@ export const jiraSettings = defineSettings({
     estimateProvider: z.string().default("claude/claude-sonnet-5-5"),
     defaultProjectKey: z.string().default(""),
     defaultIssueType: z.string().default("Task"),
+    triageEnabled: z.boolean().default(false),
+    triageRepo: z.string().default(""),
+    triageExtraRepos: z.string().default(""),
+    triageScheduleId: z.string().default(""),
+    triageFallbackScheduleId: z.string().default(""),
+    triageProvider: z.string().default("claude/claude-opus-5-5"),
+    triageFallbackProvider: z.string().default("pi/9router/worker"),
+    triagePlanningProvider: z.string().default("claude/claude-opus-5-5"),
+    triagePrompt: z.string().default(""),
+    triageDatabasePath: z.string().default(""),
   }),
 });
 

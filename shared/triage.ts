@@ -8,6 +8,7 @@ export const triageAttemptSchema = z.object({
   before: z.array(z.string()).nullable().optional(),
   runId: z.string().nullable().optional(),
   triggerStatus: z.string().nullable().optional(),
+  triggerMessage: z.string().optional(),
 });
 
 export const triageRunSchema = z.object({
@@ -40,5 +41,12 @@ export const runTriageNowRpc = defineRpc({
   output: triageStatusSchema,
 });
 
+export const syncTriageSchedulesRpc = defineRpc({
+  name: "jira.sync-triage-schedules",
+  input: z.object({}),
+  output: z.object({ synced: z.boolean() }),
+});
+
+export type TriageAttempt = z.output<typeof triageAttemptSchema>;
 export type TriageStatus = z.output<typeof triageStatusSchema>;
 export type TriageRun = z.output<typeof triageRunSchema>;

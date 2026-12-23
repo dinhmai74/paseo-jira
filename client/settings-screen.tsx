@@ -78,6 +78,19 @@ const WORKTREE_FIELDS: SettingsField[] = [
   },
 ];
 
+const TRIAGE_FIELDS: SettingsField[] = [
+  { field: "triageEnabled", label: "Automatic triage", hint: "Checks Jira every 5 minutes while this plugin is running. Manual runs remain available in Jobs." },
+  { field: "triageRepo", label: "Triage repository", hint: "Absolute path to the repository triage agents work in." },
+  { field: "triageExtraRepos", label: "Additional triage repositories", hint: "Optional absolute paths separated by colons." },
+  { field: "triageScheduleId", label: "Primary triage schedule ID", hint: "Paused Paseo schedule used for primary triage." },
+  { field: "triageFallbackScheduleId", label: "Fallback triage schedule ID", hint: "Optional paused schedule used after confirmed primary failure." },
+  { field: "triageProvider", label: "Primary triage provider", hint: "provider/model for primary triage." },
+  { field: "triageFallbackProvider", label: "Fallback triage provider", hint: "provider/model for fallback triage." },
+  { field: "triagePlanningProvider", label: "Planning agent provider", hint: "provider/model for dedicated planning agents." },
+  { field: "triagePrompt", label: "Triage prompt", hint: "Prompt template used by the configured schedules. Required before enabling triage." },
+  { field: "triageDatabasePath", label: "Triage SQLite path", hint: "Optional absolute database path. Empty uses ~/.paseo/plugin-data/paseo-jira-dev/triage.sqlite." },
+];
+
 const CREATE_FIELDS: SettingsField[] = [
   {
     field: "defaultProjectKey",
@@ -136,7 +149,7 @@ export function JiraSettingsScreen({ theme }: PluginSurfaceProps) {
         key={field}
         label={label}
         hint={hint}
-        initialValue={values[field]}
+        initialValue={typeof values[field] === "string" ? values[field] : ""}
         secureTextEntry={isSecret}
         onChangeText={(text) => setDraft({ ...values, [field]: text })}
       />
@@ -162,6 +175,17 @@ export function JiraSettingsScreen({ theme }: PluginSurfaceProps) {
       </SettingsSection>
       <SettingsSection title="Worktree">
         <SettingsCard>{renderFields(WORKTREE_FIELDS)}</SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="Automatic triage">
+        <SettingsCard>
+          <SettingsAction
+            label="Automatic triage"
+            hint="Checks Jira every 5 minutes while this plugin is running. Manual runs remain available in Jobs."
+            actionLabel={values.triageEnabled ? "Enabled" : "Disabled"}
+            onPress={() => setDraft({ ...values, triageEnabled: !values.triageEnabled })}
+          />
+          {renderFields(TRIAGE_FIELDS.filter((field) => field.field !== "triageEnabled"))}
+        </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Create issues">
         <SettingsCard>{renderFields(CREATE_FIELDS)}</SettingsCard>

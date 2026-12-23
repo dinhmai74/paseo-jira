@@ -37,28 +37,78 @@ import {
   startCreateIssuesRpc,
   startLinkCreatedRpc,
 } from "./shared/jira-create";
-import { jiraSettings } from "./shared/settings";
+import { jiraSettings, type JiraSettings } from "./shared/settings";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { JiraTriage } from "./server/triage";
-import { runTriageNowRpc, triageStatusRpc } from "./shared/triage";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+import { TriageRunner } from "./server/triage-runner";
+import { TriageStore } from "./server/triage-store";
+import { discoverTriageIssues } from "./server/triage-discovery";
+import { recordTriageDecision } from "./server/triage-decisions";
+import { createTriageAgentTools } from "./server/triage-agent-tools";
+import { syncTriageSchedules } from "./server/triage-schedules";
+import { runTriageNowRpc, syncTriageSchedulesRpc, triageStatusRpc } from "./shared/triage";
+import { listTriageIssuesRpc, recordTriageDecisionRpc } from "./shared/triage-agent";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(jiraSettings);
-  const triageRoot = join(homedir(), "workspace/jira-triage");
-  const triage = new JiraTriage({
-    root: triageRoot,
-    repo: join(homedir(), "workspace/project/hubble/platform_web_review"),
-  });
-  triage.start();
-  server.handle(triageStatusRpc, () => triage.status());
-  server.handle(runTriageNowRpc, () => triage.runNow());
+  const defaultDatabasePath = join(homedir(), ".paseo", "plugin-data", "paseo-jira-dev", "triage.sqlite");
+  let store: TriageStore | null = null;
+  let runner: TriageRunner | null = null;
 
-  async function readSettings() {
+  async function readSettings(): Promise<JiraSettings> {
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`Jira settings are invalid: ${state.error}`);
     return withEnvironmentDefaults(state.values);
   }
+
+  async function getStore(): Promise<TriageStore> {
+    if (!store) {
+      const current = await readSettings();
+      store = new TriageStore(current.triageDatabasePath.trim() || defaultDatabasePath);
+    }
+    return store;
+  }
+
+  async function getRunner(): Promise<TriageRunner> {
+    if (!runner) runner = new TriageRunner({ store: await getStore(), readSettings });
+    return runner;
+  }
+
+  void getRunner().then((current) => current.start());
+  server.handle(triageStatusRpc, async () => (await getRunner()).status());
+  server.handle(runTriageNowRpc, async () => (await getRunner()).runNow());
+  server.handle(listTriageIssuesRpc, async (input) => {
+    const current = await readSettings();
+    return discoverTriageIssues({
+      store: await getStore(),
+      repo: current.triageRepo,
+      extraRepos: current.triageExtraRepos.split(":").map((repo) => repo.trim()).filter(Boolean),
+      allReasons: input.allReasons,
+      all: input.all,
+    });
+  });
+  server.handle(recordTriageDecisionRpc, async (input) => recordTriageDecision(await getStore(), input));
+  server.handle(syncTriageSchedulesRpc, async () => {
+    const current = await readSettings();
+    if (!current.triageRepo.trim()) throw new Error("Set Triage repository before synchronizing schedules.");
+    const projects = await execFileAsync(process.env.PASEO_CLI ?? "paseo", ["project", "ls", "--json"]);
+    const projectList = JSON.parse(projects.stdout) as { projectId?: string; rootPath?: string }[];
+    const projectId = projectList.find((project) => project.rootPath === current.triageRepo)?.projectId ?? "";
+    await syncTriageSchedules({ settings: current, projectId });
+    return { synced: true };
+  });
+  server.addHook("agent.open.before", async ({ request }) => {
+    const current = await readSettings();
+    const scheduleId = request.labels["paseo.schedule-id"];
+    const enabled = request.labels["jira-triage-tools"] === "true" || scheduleId === current.triageScheduleId || scheduleId === current.triageFallbackScheduleId;
+    if (!enabled) return;
+    const tools = createTriageAgentTools(await getStore(), readSettings);
+    return { ...request, tools: [...request.tools, ...tools] };
+  });
 
   server.handle(searchIssuesRpc, async ({ scope, query }) => ({
     issues: await searchIssues({ settings: await readSettings(), scope, query }),
@@ -123,5 +173,8 @@ export default function contribute(server: PluginServerContext) {
     await createJob.startLink(input);
     return {};
   });
-  return () => triage.stop();
+  return () => {
+    runner?.stop();
+    store?.close();
+  };
 }

@@ -183,9 +183,11 @@ function readSchemaDefaults() {
       fail(`${SETTINGS_FILE}: the "${key}" setting is not written as z.string().default("...")`);
     }
     const argument = initializer.arguments[0];
-    if (!argument || !ts.isStringLiteral(argument)) fail(`${SETTINGS_FILE}: the "${key}" default is not a string literal`);
+    if (!argument || (!ts.isStringLiteral(argument) && argument.kind !== ts.SyntaxKind.TrueKeyword && argument.kind !== ts.SyntaxKind.FalseKeyword)) {
+      fail(`${SETTINGS_FILE}: the "${key}" default is not a string or boolean literal`);
+    }
     if (defaults.has(key)) fail(`${SETTINGS_FILE}: the "${key}" setting is declared more than once`);
-    defaults.set(key, argument.text);
+    defaults.set(key, ts.isStringLiteral(argument) ? argument.text : argument.getText(source));
   }
   if (defaults.size === 0) return fail(`${SETTINGS_FILE}: the settings schema has no keys`);
   return defaults;

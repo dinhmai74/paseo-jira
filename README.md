@@ -71,6 +71,16 @@ Open Settings → Plugins → Jira, fill in the fields below, press **Save**, th
 | Estimate model | `claude/claude-sonnet-5-5` | `provider/model` for **Estimate**. It runs in plan mode, so the provider must offer a read-only plan mode |
 | Default project key | empty | Jira project key for creating issues, for example ABC |
 | Default issue type | `Task` | Jira issue type for created issues, for example Task |
+| Automatic triage | `false` | Check Jira every 5 minutes while the plugin is running; manual runs remain available in Jobs |
+| Triage repository | empty | Absolute path to the repository triage agents work in |
+| Additional triage repositories | empty | Optional absolute repository paths separated by colons, scanned for existing branches and worktrees |
+| Primary triage schedule ID | empty | Paused Paseo schedule used for primary triage |
+| Fallback triage schedule ID | empty | Optional paused schedule used after confirmed primary failure |
+| Primary triage provider | `claude/claude-opus-5-5` | `provider/model` for primary triage |
+| Fallback triage provider | `pi/9router/worker` | `provider/model` for fallback triage |
+| Planning agent provider | `claude/claude-opus-5-5` | `provider/model` for dedicated planning agents |
+| Triage prompt | empty | Prompt template used by the configured schedules. Empty uses the plugin's built-in template |
+| Triage SQLite path | empty | Optional absolute database path. Empty uses `~/.paseo/plugin-data/paseo-jira-dev/triage.sqlite` |
 
 ## Environment defaults
 

@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
 import { getCreateJobRpc, type CreateJob } from "../shared/jira-create";
-import { runTriageNowRpc, triageStatusRpc } from "../shared/triage";
+import { runTriageNowRpc, syncTriageSchedulesRpc, triageStatusRpc } from "../shared/triage";
 
 const REFRESH_MS = 5000;
 
@@ -88,6 +88,7 @@ export function JobsScreen({ theme, layout, host, openScreen, navigation }: Plug
   const toast = useToast();
   const getTriageStatus = useRpc(triageStatusRpc);
   const runTriageNow = useRpc(runTriageNowRpc);
+  const syncSchedules = useRpc(syncTriageSchedulesRpc);
   const getCreateJob = useRpc(getCreateJobRpc);
   const triage = useQuery({
     queryKey: ["triage-status", host.id],
@@ -111,6 +112,11 @@ export function JobsScreen({ theme, layout, host, openScreen, navigation }: Plug
       if (latest?.outcome === "failed") toast.error(latest.result);
       else toast.show(latest?.result ?? "Manual triage run finished", { variant: "success" });
     },
+    onError: (error) => toast.error(error.message),
+  });
+  const scheduleSync = useMutation({
+    mutationFn: () => syncSchedules({}),
+    onSuccess: () => toast.show("Triage schedules synchronized and paused", { variant: "success" }),
     onError: (error) => toast.error(error.message),
   });
   const inventory = useQuery({
@@ -169,6 +175,7 @@ export function JobsScreen({ theme, layout, host, openScreen, navigation }: Plug
       {create.error ? <Text style={styles.error}>{create.error.message}</Text> : null}
       {inventory.error ? <Text style={styles.error}>{inventory.error.message}</Text> : null}
       {manualRun.isError ? <Text style={styles.error}>{manualRun.error.message}</Text> : null}
+      {scheduleSync.isError ? <Text style={styles.error}>{scheduleSync.error.message}</Text> : null}
       <JobCard
         theme={theme}
         title="Jira triage"
@@ -186,16 +193,28 @@ export function JobsScreen({ theme, layout, host, openScreen, navigation }: Plug
             </>
           ) : null}
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Run triage now"
-          disabled={manualRun.isPending || status?.running || Boolean(status?.attempt)}
-          onPress={() => manualRun.mutate()}
-          style={[styles.button, (manualRun.isPending || status?.running || Boolean(status?.attempt)) && { opacity: 0.5 }]}
-        >
-          <Icon name="Play" size={14} color={theme.colors.foreground} />
-          <Text style={styles.buttonText}>{manualRun.isPending ? "Running triage..." : "Run triage now"}</Text>
-        </Pressable>
+        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Run triage now"
+            disabled={manualRun.isPending || status?.running || Boolean(status?.attempt)}
+            onPress={() => manualRun.mutate()}
+            style={[styles.button, (manualRun.isPending || status?.running || Boolean(status?.attempt)) && { opacity: 0.5 }]}
+          >
+            <Icon name="Play" size={14} color={theme.colors.foreground} />
+            <Text style={styles.buttonText}>{manualRun.isPending ? "Running triage..." : "Run triage now"}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Sync triage schedules"
+            disabled={scheduleSync.isPending}
+            onPress={() => scheduleSync.mutate()}
+            style={[styles.button, scheduleSync.isPending && { opacity: 0.5 }]}
+          >
+            <Icon name="RefreshCw" size={14} color={theme.colors.foreground} />
+            <Text style={styles.buttonText}>{scheduleSync.isPending ? "Syncing..." : "Sync schedules"}</Text>
+          </Pressable>
+        </View>
         <Text style={styles.muted}>Manual runs use the real poller. They can start agents and move picked-up tickets to In development.</Text>
       </JobCard>
       <JobCard theme={theme} title="Bulk issue creation" subtitle="Creates Jira issues from a reviewed Markdown draft" status={bulk} detail={bulk.detail}>
