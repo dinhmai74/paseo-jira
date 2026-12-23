@@ -409,6 +409,14 @@ export function IssuesScreen({ theme, layout, navigation, params, openScreen, op
         <View style={{ flex: 1 }} />
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Open Jira jobs"
+          onPress={() => openScreen({ screenId: "jobs" })}
+          style={({ pressed }) => [styles.startButton, pressed && { backgroundColor: theme.colors.surface2 }]}
+        >
+          <Text style={styles.startText}>Jobs</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel="Create issues"
           onPress={() => openScreen({ screenId: "create" })}
           style={({ pressed }) => [styles.startButton, pressed && { backgroundColor: theme.colors.surface2 }]}

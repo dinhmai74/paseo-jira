@@ -38,9 +38,21 @@ import {
   startLinkCreatedRpc,
 } from "./shared/jira-create";
 import { jiraSettings } from "./shared/settings";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { JiraTriage } from "./server/triage";
+import { runTriageNowRpc, triageStatusRpc } from "./shared/triage";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(jiraSettings);
+  const triageRoot = join(homedir(), "workspace/jira-triage");
+  const triage = new JiraTriage({
+    root: triageRoot,
+    repo: join(homedir(), "workspace/project/hubble/platform_web_review"),
+  });
+  triage.start();
+  server.handle(triageStatusRpc, () => triage.status());
+  server.handle(runTriageNowRpc, () => triage.runNow());
 
   async function readSettings() {
     const state = await settings.read();
@@ -111,5 +123,5 @@ export default function contribute(server: PluginServerContext) {
     await createJob.startLink(input);
     return {};
   });
-  return () => {};
+  return () => triage.stop();
 }

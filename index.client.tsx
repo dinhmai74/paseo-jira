@@ -3,11 +3,13 @@ import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { CreateIssuesScreen } from "./client/create-issues-screen";
 import { IssuesScreen } from "./client/issues-screen";
 import { JiraSettingsScreen } from "./client/settings-screen";
+import { JobsScreen } from "./client/jobs-screen";
 import { addTicketStatusButtons } from "./client/ticket-status-buttons";
 import { findWorkspaceIssueKey } from "./shared/jira";
 
 const ISSUES_SCREEN_ID = "issues";
 const CREATE_SCREEN_ID = "create";
+const JOBS_SCREEN_ID = "jobs";
 const SETTINGS_SCREEN_ID = "jira";
 
 function JiraSidebarItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
@@ -16,6 +18,17 @@ function JiraSidebarItem({ currentScreen, openScreen }: PluginSidebarItemProps) 
       icon="SquareKanban"
       active={currentScreen?.screenId === ISSUES_SCREEN_ID || currentScreen?.screenId === CREATE_SCREEN_ID}
       onPress={() => openScreen({ screenId: ISSUES_SCREEN_ID })}
+    />
+  );
+}
+
+function JobsSidebarItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
+  return (
+    <SidebarRow
+      icon="ListChecks"
+      label="Jobs"
+      active={currentScreen?.screenId === JOBS_SCREEN_ID}
+      onPress={() => openScreen({ screenId: JOBS_SCREEN_ID })}
     />
   );
 }
@@ -34,8 +47,10 @@ export default function contribute(client: PluginClientContext) {
     title: "Create Jira issues",
     Component: (props: PluginScreenProps) => <CreateIssuesScreen {...props} openSettings={openSettings} />,
   });
+  client.addScreen({ id: JOBS_SCREEN_ID, title: "Jira jobs", Component: JobsScreen });
   client.addSettingsScreen({ id: SETTINGS_SCREEN_ID, title: "Jira", icon: "KeyRound", Component: JiraSettingsScreen });
   client.addSidebarHeaderItem({ id: ISSUES_SCREEN_ID, title: "Jira", Component: JiraSidebarItem });
+  client.addSidebarHeaderItem({ id: JOBS_SCREEN_ID, title: "Jobs", Component: JobsSidebarItem });
   client.addCommandCenterItem({
     id: "worktree-from-ticket",
     title: "Jira: worktree from ticket",
@@ -54,6 +69,16 @@ export default function contribute(client: PluginClientContext) {
     context: "global",
     onSelect({ openScreen }) {
       openScreen({ screenId: CREATE_SCREEN_ID });
+    },
+  });
+  client.addCommandCenterItem({
+    id: "jira-jobs",
+    title: "Jira: jobs",
+    icon: "ListChecks",
+    keywords: ["jira", "jobs", "triage", "automation", "status"],
+    context: "global",
+    onSelect({ openScreen }) {
+      openScreen({ screenId: JOBS_SCREEN_ID });
     },
   });
   client.addCommandCenterItem({
